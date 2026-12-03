@@ -4,12 +4,13 @@ import Introduction from './components/intro'
 import Enigma1 from './components/riddle1'
 import Enigma2 from './components/riddle2'
 import Enigma3 from './components/riddle3'
+import Waiting from './components/waiting'
 
 // Active le mode DEBUG pour naviguer entre les énigmes
 const DEBUG_MODE = localStorage.getItem('valentineDebug') === 'true' || false
 
 export function App() {
-	const [currentStep, setCurrentStep] = useState('intro')
+	const [currentStep, setCurrentStep] = useState('waiting')
 	const [userName, setUserName] = useState(localStorage.getItem('valentineName') || 'Luminia')
 
 	return (
@@ -77,6 +78,8 @@ export function App() {
 					</div>
 				</div>
 			)}
+
+			{currentStep === 'waiting' && <Waiting onEnter={() => setCurrentStep('intro')} />}
 
 			{currentStep === 'intro' && (
 				<Introduction
