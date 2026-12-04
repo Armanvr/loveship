@@ -1,5 +1,9 @@
 // Textes courts et non personnels de l'interface. Rien de narratif ici : le récit vient de /api/content.
 
+/** Ouverture de la v2 : minuit, heure de l'appareil. Avant, seul le compte à rebours s'affiche. */
+export const OPENING = new Date(2026, 11, 6).getTime()
+export const isOpen = (now: number) => now >= OPENING
+
 export const AUTH_SUBTITLE = 'Notre histoire continue.' // non chargeable avant connexion
 
 export const ui = {

@@ -1,3 +1,6 @@
+import { useState } from 'preact/hooks'
+import Waiting from './components/waiting'
+import { isOpen } from './config'
 import { ContentProvider } from './contexts/content'
 import { AuthScreen } from './features/authentication/AuthScreen'
 import { SessionProvider, useSession } from './features/authentication/session'
@@ -19,6 +22,9 @@ function Gate() {
 }
 
 export function App() {
+	const [open, setOpen] = useState(() => isOpen(Date.now()))
+	// SessionProvider n'est monté qu'après l'ouverture : aucun appel /api avant la date.
+	if (!open) return <Waiting onReached={() => setOpen(true)} />
 	return (
 		<SessionProvider>
 			<Gate />

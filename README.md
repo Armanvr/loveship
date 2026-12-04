@@ -43,6 +43,8 @@ public/     placeholders génériques, texture, icônes, manifest : rien de pers
 
 Le moteur narratif connaît les étapes `INTRODUCTION → LETTER → SECOND_ENVELOPE → PROMISE → BOUQUET → KEEPSAKE`. Il retient l'étape la plus avancée atteinte : tout ce qui a été découvert reste dans la page, le défilement est natif et libre. L'authentification en est indépendante (`AUTHENTICATION` est simplement l'absence de session).
 
+Avant le 6 décembre 2026 à minuit (heure de l'appareil, `OPENING` dans `src/config/index.ts`), le site n'affiche que le compte à rebours (`src/components/waiting.tsx`) et n'appelle pas le serveur. À zéro, la page bascule d'elle-même sur le site (écran d'accès sans session ouverte) ; ensuite le compte à rebours n'est plus jamais monté. Ce n'est qu'un rideau côté navigateur : la protection reste le mot de passe.
+
 La promesse s'ouvre en feuille modale par-dessus la page. La refermer (bouton ou Échap) fait passer à `BOUQUET` ; un onglet sur le bord droit permet ensuite de la relire sans rien relancer.
 
 ## Installation et commandes

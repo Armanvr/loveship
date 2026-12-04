@@ -17,6 +17,7 @@ La lettre est prête à être offerte : vraies images, musique à cinq pistes, c
 - Conclusion florale à l'aquarelle : le lys et le gerbera se rejoignent puis laissent place au bouquet lié (`bouquet.final`, désormais obligatoire). Tous les réglages sont dans `src/config/finale.ts`.
 - Aquarelle `aquarelle-tendresse`, et révélation des aquarelles en tache qui s'étend.
 - Bancs d'essai de développement : `?audio-bench` et `?finale-bench`.
+- Ouverture programmée : avant le 6 décembre 2026 à minuit (heure de l'appareil), seul le compte à rebours s'affiche. À zéro, la page bascule d'elle-même sur le site (écran d'accès sans session ouverte), et le compte à rebours ne réapparaît plus.
 - Date de la carte souvenir : 06 décembre 2026.
 - `npm run lint:fix`.
 
@@ -31,6 +32,7 @@ La lettre est prête à être offerte : vraies images, musique à cinq pistes, c
 
 ### Supprimé
 
+- Bouton « Entrer quand même » de l'écran d'attente : il menait à l'ancien parcours, absent du build de production.
 - Tiges et fil du bouquet dessinés en SVG (`src/components/bouquet/geometry.ts`), remplacés par les aquarelles.
 
 ## [2.0.0] - 2026-11-25
