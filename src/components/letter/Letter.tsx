@@ -48,26 +48,9 @@ export function Letter() {
 					</p>
 				))
 			case 'photograph':
-				return (
-					<Photograph
-						key={block.id}
-						assetId={block.assetId}
-						alt={block.alt}
-						width={block.width}
-						height={block.height}
-						side={photographs++ % 2 ? 'right' : 'left'}
-					/>
-				)
+				return <Photograph key={block.id} {...block} index={photographs++} />
 			case 'watercolor':
-				return (
-					<Watercolor
-						key={block.id}
-						assetId={block.assetId}
-						alt={block.alt}
-						width={block.width}
-						height={block.height}
-					/>
-				)
+				return <Watercolor key={block.id} {...block} />
 		}
 	}
 

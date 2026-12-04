@@ -1,36 +1,33 @@
-import { useState } from 'preact/hooks'
 import { ScrollTrigger } from '../../animations/motion'
-import { assetUrl } from '../../lib/api'
+import { assetSrcSet, assetUrl } from '../../lib/api'
 
-/** Aquarelle : fondue dans l'ivoire par un masque doux, plus large que la colonne sur ordinateur. */
-export function Watercolor({
-	assetId,
-	alt,
-	width,
-	height,
-}: {
+interface WatercolorProps {
 	assetId: string
 	alt: string
 	width?: number
 	height?: number
-}) {
-	const [loaded, setLoaded] = useState(false)
+	widths?: number[]
+}
+
+/**
+ * Aquarelle : bords fondus dans l'ivoire par un masque (index.css), plus large que la colonne sur ordinateur.
+ * Les dimensions intrinsèques réservent la hauteur avant le chargement : aucun recalcul des seuils de révélation.
+ */
+export function Watercolor({ assetId, alt, width, height, widths }: WatercolorProps) {
 	return (
-		<figure class='wash' data-ink>
-			<div style={loaded ? undefined : { aspectRatio: `${width ?? 16} / ${height ?? 9}` }}>
-				<img
-					src={assetUrl(assetId)}
-					alt={alt}
-					width={width}
-					height={height}
-					loading='lazy'
-					decoding='async'
-					onLoad={() => {
-						setLoaded(true)
-						ScrollTrigger.refresh()
-					}}
-				/>
-			</div>
+		<figure class='wash' data-wash>
+			<img
+				src={assetUrl(assetId)}
+				srcSet={assetSrcSet(assetId, width, widths)}
+				sizes='(min-width: 48rem) min(60rem, 100vw - 4rem), 100vw'
+				alt={alt}
+				width={width}
+				height={height}
+				loading='lazy'
+				decoding='async'
+				// Sans dimensions dans le contenu, la hauteur n'apparaît qu'au chargement : recalcule les seuils.
+				onLoad={width && height ? undefined : () => ScrollTrigger.refresh()}
+			/>
 		</figure>
 	)
 }

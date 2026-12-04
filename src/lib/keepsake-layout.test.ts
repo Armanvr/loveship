@@ -16,11 +16,11 @@ describe('carte souvenir : géométrie', () => {
 		assert.equal(big.items[0]?.size, (small.items[0]?.size ?? 0) * 2)
 	})
 
-	it('place le bouquet à gauche, entièrement dans la carte, en 3:4', () => {
+	it('place le bouquet à gauche, entièrement dans la carte, en 2:3', () => {
 		const { width, height, bouquet } = keepsakeLayout(2400, texts)
 		assert.ok(bouquet.x > 0 && bouquet.x + bouquet.w < width / 2)
 		assert.ok(bouquet.y > 0 && bouquet.y + bouquet.h < height)
-		assert.ok(Math.abs(bouquet.w / bouquet.h - 3 / 4) < 1e-9)
+		assert.ok(Math.abs(bouquet.w / bouquet.h - 2 / 3) < 1e-9)
 	})
 
 	it('place tout le texte à droite du bouquet, dans la carte, centré verticalement', () => {

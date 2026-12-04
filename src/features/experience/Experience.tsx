@@ -6,6 +6,8 @@ import { IntroOverlay } from '../../components/envelopes/IntroOverlay'
 import { Keepsake } from '../../components/keepsake/Keepsake'
 import { Letter } from '../../components/letter/Letter'
 import { SecondEnvelopeSection } from '../../components/promise/SecondEnvelopeSection'
+import { useContent } from '../../contexts/content'
+import { assetUrl } from '../../lib/api'
 import { useExperience } from './context'
 import { isAtLeast } from './reducer'
 
@@ -18,6 +20,14 @@ export function Experience() {
 		if (state.step === 'INTRODUCTION') setOverlay(true)
 	}, [state.step])
 
+	// Les trois aquarelles se chargent pendant la promesse, avant le montage de <Bouquet /> (étape BOUQUET).
+	const { bouquet } = useContent()
+	const preload = isAtLeast(state, 'SECOND_ENVELOPE')
+	useEffect(() => {
+		if (!preload) return
+		for (const flower of [bouquet.lily, bouquet.gerbera, bouquet.final]) new Image().src = assetUrl(flower.assetId)
+	}, [preload, bouquet])
+
 	const reached = (step: Parameters<typeof isAtLeast>[1]) => isAtLeast(state, step)
 
 	return (
@@ -25,7 +35,15 @@ export function Experience() {
 			<main>
 				{reached('LETTER') && <Letter />}
 				{reached('LETTER') && <SecondEnvelopeSection />}
-				{reached('PROMISE') && <Bouquet />}
+				{reached('BOUQUET') && (
+					<Bouquet
+						images={{
+							lily: assetUrl(bouquet.lily.assetId),
+							gerbera: assetUrl(bouquet.gerbera.assetId),
+							bouquet: assetUrl(bouquet.final.assetId),
+						}}
+					/>
+				)}
 				{reached('BOUQUET') && <Keepsake />}
 				{reached('LETTER') && <FooterActions />}
 			</main>

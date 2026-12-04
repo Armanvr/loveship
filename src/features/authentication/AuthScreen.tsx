@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { gsap, NO_PREFERENCE } from '../../animations/motion'
 import { AUTH_SUBTITLE, ui } from '../../config'
 import type { LoginResult } from '../../lib/api'
+import { unlockAudio } from '../../lib/audio/engine'
+import { storage } from '../../lib/storage'
 import { useSession } from './session'
 
 const MESSAGES: Record<Exclude<LoginResult, 'ok'>, string> = {
@@ -45,6 +47,8 @@ export function AuthScreen() {
 	const submit = async (event: Event) => {
 		event.preventDefault()
 		if (loading || !password) return
+		// Seul geste de la visite : le navigateur n'autorise le son qu'ici, avant la réponse du serveur.
+		if (storage.getAudioEnabled()) unlockAudio()
 		setLoading(true)
 		setMessage('')
 		const result = await login(password)

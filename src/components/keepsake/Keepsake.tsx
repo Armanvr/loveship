@@ -40,8 +40,7 @@ export function Keepsake() {
 			recipient,
 			sender,
 			dateLabel,
-			lilyId: bouquet.lily.assetId,
-			gerberaId: bouquet.gerbera.assetId,
+			bouquetId: bouquet.final.assetId,
 		}).catch((error) => {
 			prepared.current = null // la prochaine demande retente
 			throw error

@@ -1,5 +1,4 @@
 // Export PNG de la carte souvenir, dessiné à la main en Canvas 2D (aucune capture du DOM).
-import { FLOWERS, LILY_HALO, STEMS, THREAD, VIEW } from '../components/bouquet/geometry'
 import { keepsakeCopy } from '../config'
 import { assetUrl } from './api'
 import { keepsakeLayout } from './keepsake-layout'
@@ -17,8 +16,7 @@ export interface KeepsakeSource {
 	recipient: string
 	sender: string
 	dateLabel: string
-	lilyId: string
-	gerberaId: string
+	bouquetId: string
 }
 
 /** Un SVG sans width/height intrinsèques se rastérise à 0 x 0 (ou 300 x 150) : on les déduit du viewBox. */
@@ -66,9 +64,8 @@ export async function renderKeepsake(source: KeepsakeSource): Promise<Blob> {
 		await Promise.all(
 			layout.items.map((item) => document.fonts.load(fontSpec(item.italic, item.weight, item.size), item.text)),
 		)
-		const [lily, gerbera, paper] = await Promise.all([
-			loadImage(assetUrl(source.lilyId), urls),
-			loadImage(assetUrl(source.gerberaId), urls),
+		const [bouquet, paper] = await Promise.all([
+			loadImage(assetUrl(source.bouquetId), urls),
 			loadImage('/textures/paper.svg', urls),
 		])
 
@@ -89,38 +86,9 @@ export async function renderKeepsake(source: KeepsakeSource): Promise<Blob> {
 		ctx.fillStyle = ctx.createPattern(swatch, 'repeat') ?? IVORY
 		ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-		// Bouquet : tiges, fil doré, puis fleurs (même ordre que la scène SVG).
-		ctx.save()
-		ctx.translate(layout.bouquet.x, layout.bouquet.y)
-		const scale = layout.bouquet.w / VIEW.w
-		ctx.scale(scale, scale)
-		ctx.lineCap = 'round'
-		for (const stroke of [STEMS.lily, STEMS.gerbera, THREAD]) {
-			ctx.strokeStyle = stroke.color
-			ctx.lineWidth = stroke.width
-			ctx.stroke(new Path2D(stroke.d))
-		}
-		for (const [name, image] of [
-			['lily', lily],
-			['gerbera', gerbera],
-		] as const) {
-			const flower = FLOWERS[name]
-			// L'image est ajustée (sans déformation) dans son carré, comme preserveAspectRatio « meet » du SVG.
-			const fit = Math.min(flower.size / image.naturalWidth, flower.size / image.naturalHeight)
-			const [w, h] = [image.naturalWidth * fit, image.naturalHeight * fit]
-			ctx.save()
-			ctx.translate(flower.cx, flower.cy)
-			ctx.rotate((flower.tilt * Math.PI) / 180)
-			if (name === 'lily') {
-				// Les décalages et flous d'ombre ne suivent pas la transformation : on les met à l'échelle à la main.
-				ctx.shadowColor = LILY_HALO.color
-				ctx.shadowBlur = LILY_HALO.sigma * 2 * scale
-				ctx.shadowOffsetY = LILY_HALO.dy * scale
-			}
-			ctx.drawImage(image, -w / 2, -h / 2, w, h)
-			ctx.restore()
-		}
-		ctx.restore()
+		// Bouquet : l'illustration finale, à sa place sur la carte (même rectangle que la scène, en 2:3).
+		const { x, y, w, h } = layout.bouquet
+		ctx.drawImage(bouquet, x, y, w, h)
 
 		// Filet, noms et date.
 		ctx.strokeStyle = RULE

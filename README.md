@@ -2,7 +2,7 @@
 
 Une lettre d'amour vivante, privée, pour Victoria : une enveloppe ivoire, une lettre qui se révèle au fil de la lecture, une seconde enveloppe bordeaux et sa promesse, deux fleurs qui deviennent un bouquet, puis une carte souvenir à garder.
 
-Tout le contenu actuel est **provisoire** (textes, photographies, aquarelles, fleurs, date, musique). L'architecture permet de le remplacer sans toucher au code : voir [Remplacer les placeholders](#remplacer-les-placeholders).
+Le dépôt ne contient que des contenus **provisoires** (textes et images de remplissage). Les contenus définitifs (textes, photographies, aquarelles, fleurs, musique) vivent dans un store Vercel Blob privé et se remplacent sans toucher au code : voir [Remplacer les placeholders](#remplacer-les-placeholders).
 
 ## Sommaire
 
@@ -29,7 +29,7 @@ Tout le contenu actuel est **provisoire** (textes, photographies, aquarelles, fl
 ```
 api/        Vercel Functions : auth/login, auth/logout, auth/session, content, assets (5 sur les 12 du forfait Hobby)
 server/     logique serveur : auth/ (hash, session), security/ (garde), content/ (placeholder, chargement, ressources)
-scripts/    hash-password, upload-asset
+scripts/    hash-password, encode-audio, optimize-images, upload-asset
 src/
   types/content.ts        contrat client/serveur (modèle de contenu, liste des endpoints)
   features/authentication écran d'accès et contexte de session
@@ -43,6 +43,8 @@ public/     placeholders génériques, texture, icônes, manifest : rien de pers
 
 Le moteur narratif connaît les étapes `INTRODUCTION → LETTER → SECOND_ENVELOPE → PROMISE → BOUQUET → KEEPSAKE`. Il retient l'étape la plus avancée atteinte : tout ce qui a été découvert reste dans la page, le défilement est natif et libre. L'authentification en est indépendante (`AUTHENTICATION` est simplement l'absence de session).
 
+La promesse s'ouvre en feuille modale par-dessus la page. La refermer (bouton ou Échap) fait passer à `BOUQUET` ; un onglet sur le bord droit permet ensuite de la relire sans rien relancer.
+
 ## Installation et commandes
 
 Node 24 ou plus récent.
@@ -54,10 +56,12 @@ npm run build          # vérification des types (client et serveur) puis build 
 npm run lint           # lint et formatage (Biome)
 npm test               # tests serveur et logique pure (node:test)
 npm run hash-password  # génère la ligne LOVESHIP_PASSWORD_HASH (saisie masquée)
+npm run encode-audio                                  # assets/audio/ (WAV) -> private/audio/ (AAC), macOS
+npm run optimize-images [-- --upload]                 # assets/ (PNG) -> private/assets/ (WebP), puis Blob privé
 npm run upload-asset -- <assetId|content> <fichier>   # envoie une ressource vers le Blob privé
 ```
 
-En développement, l'authentification est la vraie : il n'existe aucun contournement. Il faut donc un `.env.local` (voir ci-dessous) avec un mot de passe de test. Sans stockage Blob configuré, le serveur sert le contenu provisoire du dépôt et les images de `public/placeholders/`.
+En développement, l'authentification est la vraie : il n'existe aucun contournement. Il faut donc un `.env.local` (voir ci-dessous) avec un mot de passe de test. Sans stockage Blob configuré, le serveur sert le contenu provisoire du dépôt et, pour les images, `private/assets/` s'il a été généré (`npm run optimize-images`), sinon `public/placeholders/`.
 
 `npm run preview` ne sert que les fichiers statiques : les routes `/api` n'y existent pas. Pour tester un build complet en local, utiliser `vercel dev`.
 
@@ -115,21 +119,22 @@ npm run upload-asset -- content private/loveship.json
 | Champ                             | Contenu                                                                                 |
 | --------------------------------- | --------------------------------------------------------------------------------------- |
 | `recipient`, `sender`             | Prénoms affichés sur la carte souvenir                                                  |
-| `anniversaryDate`                 | Date de la carte, en texte libre affiché tel quel. `null` affiche un libellé provisoire |
+| `anniversaryDate`                 | Date de la carte, en texte libre affiché tel quel. `null` affiche un libellé provisoire. À répéter dans ce fichier : il remplace entièrement le placeholder |
 | `introduction.envelopeText`       | Inscription de l'enveloppe ivoire                                                       |
 | `letter`                          | Blocs ordonnés de la lettre (voir ci-dessous)                                           |
 | `transition.content`              | Phrase de transition vers la seconde enveloppe                                          |
 | `promise.envelopeText`            | Inscription de l'enveloppe bordeaux                                                     |
 | `promise.content`                 | Promesse ; paragraphes séparés par une ligne vide                                       |
 | `promise.signature`               | Signature finale                                                                        |
-| `bouquet.lily`, `bouquet.gerbera` | Identifiant et texte alternatif de chaque fleur                                         |
+| `bouquet.lily`, `bouquet.gerbera` | `assetId`, `alt` et, facultatifs, `width` / `height` (px) de chaque fleur               |
+| `bouquet.final`                   | Obligatoire : bouquet composé (les deux fleurs liées par un fil doré), même forme       |
 | `audio.layers`                    | Couches musicales disponibles (vide = silence)                                          |
 
 Blocs de la lettre :
 
 - `text` : un paragraphe. `poetry` : une strophe, un vers par ligne (`\n`).
 - `mood` (facultatif, sur un bloc de texte) : `playful`, `tender`, `intimate`, `admiring` ou `luminous`. Il fait évoluer la lumière de la page et la musique à partir de ce bloc.
-- `photograph` et `watercolor` : `assetId` et `alt` (texte alternatif lu par les lecteurs d'écran).
+- `photograph` et `watercolor` : `assetId` et `alt` (texte alternatif lu par les lecteurs d'écran). Facultatifs : `width` / `height` (px du fichier servi, ils réservent le ratio avant le chargement) et `widths` (largeurs des variantes réduites disponibles, voir ci-dessous).
 
 La phrase de l'écran d'accès (« Notre histoire continue. ») est affichée avant toute session : elle se trouve dans `src/config/index.ts` et ne doit rien contenir de personnel.
 
@@ -137,27 +142,43 @@ La phrase de l'écran d'accès (« Notre histoire continue. ») est affichée av
 
 Chaque ressource se remplace indépendamment, par son identifiant. Tant qu'un identifiant n'a pas de fichier dans le Blob, son placeholder public est servi.
 
+Les originaux (PNG) vivent dans `assets/` : `memories/1..6.png`, `aquarelles/1..6.png` et `flowers/{lys,gerbera,bouquet}.png`. Ce dossier est privé, ignoré par Git, et jamais modifié par les scripts. La correspondance fichier → identifiant est la table en tête de `scripts/optimize-images.ts`.
+
 ```bash
-npm run upload-asset -- photo-versailles private/versailles.webp
+brew install webp                      # une fois : fournit cwebp et dwebp
+npm run optimize-images                # assets/ -> private/assets/, aucun accès réseau
+npm run optimize-images -- --upload    # idem, puis envoie private/assets/*.webp vers le Blob privé
+```
+
+Le script produit, pour chaque identifiant, `<id>.webp` à la résolution d'origine (jamais agrandie) et des variantes réduites `<id>@<largeur>.webp` (photographies 640 et 960 px, aquarelles 768 et 1152 px ; une variante n'existe que si elle est nettement plus petite que l'original, donc `photo-londres`, en portrait, n'a que 640 px). Les fleurs n'ont pas de variante : WebP sans perte, alpha conservé. Il redécode ensuite chaque fichier pour vérifier les dimensions, contrôle la transparence des fleurs (boîte du contenu, marges, fond résiduel) et écrit `private/assets/dimensions.json` (dimensions, `widths` et boîte des fleurs de chaque identifiant). Il s'arrête en erreur à la moindre vérification manquée. `--upload` publie chaque fichier sous `assets/<nom sans extension>` (`assets/<id>` et `assets/<id>@<largeur>`).
+
+Variantes : `GET /api/assets/<id>?w=<largeur>` sert `assets/<id>@<largeur>` et, si elle n'existe pas, `assets/<id>`. Un `w` qui n'est pas un entier de 100 à 9999 est ignoré. Le champ `widths` du bloc de la lettre liste les largeurs disponibles : il doit refléter ce que le script a produit (`dimensions.json`).
+
+En développement (`VERCEL` absent), si le Blob ne renvoie rien, le serveur sert directement `private/assets/<id>@<largeur>.webp` puis `private/assets/<id>.webp` quand ils existent, toujours derrière la session : on voit les vraies images sans rien envoyer. Un seul fichier peut aussi être remplacé à la main :
+
+```bash
+npm run upload-asset -- photo-versailles private/assets/photo-versailles.webp
 ```
 
 | Identifiant                 | Emplacement                                                |
 | --------------------------- | ---------------------------------------------------------- |
-| `photo-versailles`          | Première escapade romantique à Versailles                  |
-| `photo-velo`                | Première promenade à vélo dans un domaine                  |
-| `photo-londres`             | Premier voyage à Londres                                   |
-| `photo-bretagne`            | Premières vacances d'été en Bretagne                       |
-| `photo-aujourdhui`          | Le couple aujourd'hui                                      |
-| `photo-commencement`        | Là où tout a commencé                                      |
-| `aquarelle-repas`           | Le repas préparé ensemble                                  |
-| `aquarelle-film`            | Le film sous un plaid                                      |
-| `aquarelle-jeux`            | La soirée de jeux vidéo coopératifs                        |
-| `aquarelle-astronomie-lego` | L'astronomie et les LEGO                                   |
-| `aquarelle-horizon`         | Le couple de dos face à l'horizon                          |
-| `fleur-lys`                 | Lys blanc, fond transparent, tête de fleur seule           |
-| `fleur-gerbera`             | Gerbera rose poudré, fond transparent, tête de fleur seule |
+| `photo-versailles`          | Premier voyage à Versailles (`memories/1.png`)             |
+| `photo-velo`                | Première balade à vélo (`memories/2.png`)                  |
+| `photo-londres`             | Premier voyage à Londres (`memories/3.png`, portrait)      |
+| `photo-bretagne`            | Premières vacances en Bretagne (`memories/4.png`)          |
+| `photo-aujourdhui`          | Notre couple aujourd'hui (`memories/5.png`)                |
+| `photo-commencement`        | Le souvenir de nos débuts (`memories/6.png`)               |
+| `aquarelle-repas`           | La complicité en cuisine (`aquarelles/1.png`)              |
+| `aquarelle-film`            | Un film sous le plaid (`aquarelles/2.png`)                 |
+| `aquarelle-jeux`            | Une soirée de jeux vidéo (`aquarelles/3.png`)              |
+| `aquarelle-astronomie-lego` | La construction du LEGO de la Voie lactée (`aquarelles/4`) |
+| `aquarelle-tendresse`       | La tendresse silencieuse (`aquarelles/5.png`)              |
+| `aquarelle-horizon`         | Tous nos lendemains (`aquarelles/6.png`)                   |
+| `fleur-lys`                 | Lys blanc avec sa tige, fond transparent (`flowers/lys`)   |
+| `fleur-gerbera`             | Gerbera rose poudré, tige, fond transparent                |
+| `fleur-bouquet`             | Les deux fleurs liées par un fil doré, fond transparent    |
 
-Formats acceptés : AVIF, WebP, PNG, JPEG, SVG. Préférer WebP ou AVIF, 1600 px de large au maximum pour les photographies, PNG ou WebP avec transparence pour les fleurs. Le ratio d'origine est respecté. Les tiges et le fil doré du bouquet sont dessinés en SVG par l'animation et n'ont pas de fichier.
+Formats acceptés pour un envoi manuel : AVIF, WebP, PNG, JPEG, SVG. Le ratio d'origine est respecté. `fleur-bouquet` est référencé par `bouquet.final` (obligatoire).
 
 Pour ajouter, retirer ou déplacer une image, modifier les blocs de `letter` : seuls les identifiants référencés par le contenu peuvent être servis.
 
@@ -165,30 +186,90 @@ Pour ajouter, retirer ou déplacer une image, modifier les blocs de `letter` : s
 
 Sans fichier audio, le site est silencieux : aucun contrôle n'est affiché et aucune requête audio n'est émise.
 
-Quand la composition sera prête, l'exporter en quatre boucles de **même durée et même tempo**, coupées pour boucler sans clic :
+La composition est livrée en cinq pistes instrumentales de 240 s (`piano`, `guitar`, `drums`, `bass`, `other`), jouées ensemble et dosées selon la progression du récit. La piste `vocals` est quasi silencieuse : elle n'est ni encodée, ni envoyée, ni chargée.
 
-1. Envoyer chaque couche :
+1. Déposer les WAV d'origine dans `assets/audio/` (ignoré par git, jamais modifié), puis encoder :
 
 ```bash
-npm run upload-asset -- audio-piano private/piano.m4a
+npm run encode-audio
 ```
 
-2. Les déclarer dans le contenu (`private/loveship.json`), puis renvoyer celui-ci :
+Le script (macOS, `afconvert`) écrit dans `private/audio/` les cinq pistes en AAC-LC 192 kbps, 44,1 kHz, stéréo, plus `mix.m4a`, la somme des cinq à gain unité. Il n'applique ni gain, ni normalisation, ni coupe. Chaque fichier est redécodé et comparé à sa source : même nombre d'échantillons et décalage nul, sinon le script échoue.
+
+2. Envoyer les six fichiers dans le Blob privé :
+
+```bash
+npm run upload-asset -- audio-piano private/audio/piano.m4a
+```
+
+```bash
+npm run upload-asset -- audio-guitar private/audio/guitar.m4a
+```
+
+```bash
+npm run upload-asset -- audio-drums private/audio/drums.m4a
+```
+
+```bash
+npm run upload-asset -- audio-bass private/audio/bass.m4a
+```
+
+```bash
+npm run upload-asset -- audio-other private/audio/other.m4a
+```
+
+```bash
+npm run upload-asset -- audio-mix private/audio/mix.m4a
+```
+
+3. Les déclarer dans le contenu (`private/loveship.json`), puis renvoyer celui-ci :
 
 ```json
 "audio": {
 	"layers": [
 		{ "id": "piano", "assetId": "audio-piano" },
-		{ "id": "texture", "assetId": "audio-texture" },
-		{ "id": "harmony", "assetId": "audio-harmony" },
-		{ "id": "pads", "assetId": "audio-pads" }
-	]
+		{ "id": "guitar", "assetId": "audio-guitar" },
+		{ "id": "drums", "assetId": "audio-drums" },
+		{ "id": "bass", "assetId": "audio-bass" },
+		{ "id": "other", "assetId": "audio-other" }
+	],
+	"fallback": { "assetId": "audio-mix" }
 }
 ```
 
-Les couches démarrent sur la même horloge Web Audio. Le dosage de chaque couche selon l'ambiance de la lettre et les durées de fondu se règlent dans `src/config/audio.ts`. La musique ne démarre qu'après un geste volontaire, et suit l'ambiance la plus avancée atteinte : remonter dans la lettre ne la fait pas changer.
+Les fichiers ne sont servis que par `/api/assets/:id`, derrière la session.
 
-Formats acceptés : M4A (AAC), MP3, OGG, WAV. Préférer M4A, lu par tous les navigateurs ciblés. Viser moins de 2 Mo par couche.
+### Mixage
+
+Tout se règle dans `src/config/audio.ts` : les profils de mixage (un gain par piste, valeurs provisoires), la correspondance entre la progression du récit et les profils, les durées de fondu et le limiteur.
+
+| Moment du récit                         | Profil           |
+| --------------------------------------- | ---------------- |
+| Première enveloppe                      | `introduction`   |
+| Lettre, ambiance `playful`              | `complicity`     |
+| Lettre, à partir de l'ambiance `tender` | `tenderness`     |
+| Seconde enveloppe                       | `secondEnvelope` |
+| Promesse                                | `promise`        |
+| Bouquet et carte souvenir               | `bouquet`        |
+
+- Les pistes partent au même instant sur l'horloge d'un seul `AudioContext`, chacune avec son gain, puis passent par un gain général et un limiteur. La somme des cinq pistes à gain unité culmine à −0,2 dBFS : aucun profil ne sature, le limiteur n'est qu'une sécurité.
+- Un changement de profil est une rampe de 6 s depuis le niveau courant. La progression ne recule jamais : remonter dans la lettre ne change pas la musique.
+- Un profil ne fait que doser ce que la composition joue. Le piano est seul pendant les 40 premières secondes, la guitare entre vers 0:40, la batterie vers 0:50, la basse vers 1:00, le reste vers 1:30 : avant ces instants, monter une piste ne fait rien entendre.
+- La pièce se termine par un fondu jusqu'au silence et reprend au piano seul : elle boucle à 240 s exactement, sans raccord artificiel.
+- Pause, onglet masqué et reprise suspendent le contexte entier : les pistes restent alignées.
+- La musique est activée par défaut et démarre dès le mot de passe accepté : le contexte audio est débloqué dans le geste d'envoi du formulaire, puis les pistes se chargent à l'affichage de la page. Lors d'une visite de retour avec session déjà ouverte, elle part au premier clic, appui ou touche, les navigateurs interdisant tout son sans geste. Couper la musique et le volume sont mémorisés.
+
+### Mémoire
+
+Une piste décodée occupe environ 85 à 92 Mo (240 s, stéréo, 32 bits flottants), soit 425 à 460 Mo pour les cinq : trop pour Safari iOS et les téléphones modestes. Sur iPhone, iPad et Android à 4 Go ou moins, le site charge donc uniquement `fallback` (environ 90 Mo décodés) : la composition d'origine, sans mixage adaptatif. Le même repli sert si aucune piste n'a pu être décodée.
+
+### Banc d'essai (développement)
+
+`npm run dev`, puis `/?audio-bench&real` joue les fichiers de `private/audio/` et permet d'essayer chaque profil ; `&mix` joue le repli, `&offset=230` démarre dix secondes avant la boucle. Le banc affiche la durée décodée de chaque piste : à contrôler dans Safari et Firefox, dont le décodeur AAC peut conserver 2112 échantillons d'amorce (le moteur décale alors les points de boucle).
+
+### Conclusion florale (développement)
+
+Tous les réglages (ancres des têtes, poses de départ, fil doré, durées, courbes) sont dans `src/config/finale.ts`. `npm run dev`, puis `/?finale-bench` joue la scène et la carte sans authentification, avec les images de `assets/flowers/` ; « Rejouer » relance la scène. Pour figer un instant : `gsap.getById('finale').pause().time(6)` dans la console.
 
 ## Déploiement sur Vercel
 

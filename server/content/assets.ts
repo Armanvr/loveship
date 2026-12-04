@@ -1,10 +1,13 @@
+import { readFile } from 'node:fs/promises'
 import { get } from '@vercel/blob'
 import { json, privateHeaders } from '../security/guard.js'
 import { ASSET_ID, isBlobConfigured, loadContent, referencedAssetIds } from './load.js'
 import { placeholderContent } from './placeholder.js'
 
-const placeholderIds = referencedAssetIds(placeholderContent)
+// Seules les images ont un SVG de repli (public/placeholders) : sans blob, une piste audio répond 404.
+const placeholderIds = referencedAssetIds({ ...placeholderContent, audio: { layers: [] } })
 const SINGLE_RANGE = /^bytes=\d*-\d*$/
+const WIDTH = /^[1-9]\d{2,3}$/
 
 const notFound = (): Response => json({ error: 'not_found' }, 404)
 
@@ -14,20 +17,34 @@ export async function serveAsset(request: Request): Promise<Response> {
 	const id = url.searchParams.get('id') ?? url.pathname.split('/').filter(Boolean).at(-1) ?? ''
 	if (!ASSET_ID.test(id) || !referencedAssetIds(await loadContent()).has(id)) return notFound()
 
+	// `?w=` hors forme est ignoré (jamais d'erreur) ; seul un nombre validé entre dans un nom de fichier ou de blob.
+	const w = url.searchParams.get('w')
+	const names = w !== null && WIDTH.test(w) ? [`${id}@${w}`, id] : [id]
+
 	if (isBlobConfigured()) {
 		const range = request.headers.get('range')
-		let blob: Awaited<ReturnType<typeof get>>
-		try {
-			blob = await get(`assets/${id}`, {
-				access: 'private',
-				// shortcut: Range sur blob privé non documenté par Vercel, à valider sur un déploiement preview ; sinon repli 200 complet.
-				headers: range && SINGLE_RANGE.test(range) ? { range } : undefined,
-			})
-		} catch (error) {
-			console.error(`assets/${id} : lecture Blob impossible`, error)
-			return json({ error: 'upstream_error' }, 502)
+		for (const name of names) {
+			let blob: Awaited<ReturnType<typeof get>>
+			try {
+				blob = await get(`assets/${name}`, {
+					access: 'private',
+					// shortcut: Range sur blob privé non documenté par Vercel, à valider sur un déploiement preview ; sinon repli 200 complet.
+					headers: range && SINGLE_RANGE.test(range) ? { range } : undefined,
+				})
+			} catch (error) {
+				console.error(`assets/${name} : lecture Blob impossible`, error)
+				return json({ error: 'upstream_error' }, 502)
+			}
+			if (blob?.stream) return relayBlob(blob)
 		}
-		if (blob?.stream) return relayBlob(blob)
+	}
+
+	// Développement : les WebP de `npm run optimize-images` servent sans envoi (jamais sur Vercel).
+	if (!process.env.VERCEL) {
+		for (const name of names) {
+			const file = await readFile(`private/assets/${name}.webp`).catch(() => null)
+			if (file) return new Response(file, { headers: privateHeaders({ 'content-type': 'image/webp' }) })
+		}
 	}
 
 	if (placeholderIds.has(id)) {

@@ -15,6 +15,8 @@ export const ui = {
 	contentError: 'Le contenu n’a pas pu être chargé.',
 	retry: 'Réessayer',
 	openEnvelope: 'Ouvrir l’enveloppe',
+	closePromise: 'Refermer la lettre',
+	reopenPromise: 'Relire la promesse',
 	replay: 'Relire depuis le début',
 	logout: 'Se déconnecter',
 } as const

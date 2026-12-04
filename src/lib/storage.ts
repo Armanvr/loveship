@@ -34,7 +34,8 @@ export const storage = {
 	getIntroductionSeen: () => read(KEYS.introductionSeen) === '1',
 	setIntroductionSeen: (seen: boolean) => write(KEYS.introductionSeen, seen ? '1' : null),
 
-	getAudioEnabled: () => read(KEYS.audioEnabled) === '1',
+	// Activée par défaut : seul un choix explicite « coupée » ('0') est respecté.
+	getAudioEnabled: () => read(KEYS.audioEnabled) !== '0',
 	setAudioEnabled: (enabled: boolean) => write(KEYS.audioEnabled, enabled ? '1' : '0'),
 
 	/** null tant qu'aucune préférence n'a été enregistrée. */

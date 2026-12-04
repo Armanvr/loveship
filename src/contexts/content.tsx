@@ -6,7 +6,8 @@ import type { LoveshipContent } from '../types/content.ts'
 
 type ContentState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; content: LoveshipContent }
 
-const ContentContext = createContext<LoveshipContent | null>(null)
+// Exporté pour le banc d'essai de la finale (contenu factice, sans authentification).
+export const ContentContext = createContext<LoveshipContent | null>(null)
 
 /** À monter uniquement une fois authentifié. Les enfants ne sont rendus que contenu chargé. */
 export function ContentProvider({ children }: { children: ComponentChildren }) {

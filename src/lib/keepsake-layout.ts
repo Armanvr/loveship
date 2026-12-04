@@ -1,5 +1,6 @@
 // Géométrie de la carte souvenir : fonctions pures, sans DOM. Partagée par l'affichage et l'export Canvas.
-import { BOUQUET_ASPECT } from '../components/bouquet/geometry.ts'
+
+import { BOUQUET_ASPECT } from '../config/finale.ts'
 import { KEEPSAKE_DATE_PLACEHOLDER } from '../config/index.ts'
 
 export const CARD_ASPECT = 3 / 2

@@ -14,6 +14,12 @@ async function request(path: string, init?: RequestInit) {
 
 export const assetUrl = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`
 
+/** `srcset` des variantes réduites + fichier complet ; undefined sans `widths` ou sans `width` (image unique). */
+export const assetSrcSet = (assetId: string, width?: number, widths?: number[]) =>
+	width && widths?.length
+		? [...widths.map((w) => `${assetUrl(assetId)}?w=${w} ${w}w`), `${assetUrl(assetId)} ${width}w`].join(', ')
+		: undefined
+
 export async function fetchSession(): Promise<boolean> {
 	const response = await request('/api/auth/session')
 	if (!response.ok) return false

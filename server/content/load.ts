@@ -6,7 +6,7 @@ export const ASSET_ID = /^[a-z0-9-]{1,64}$/
 export const CONTENT_PATHNAME = 'content/loveship.json'
 
 const MOODS = ['playful', 'tender', 'intimate', 'admiring', 'luminous']
-const AUDIO_LAYERS = ['piano', 'texture', 'harmony', 'pads']
+const AUDIO_LAYERS = ['piano', 'guitar', 'drums', 'bass', 'other']
 
 /** Le stockage Blob est branché : jeton en local, store connecté (OIDC) sur Vercel. */
 export const isBlobConfigured = (): boolean => Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID)
@@ -14,21 +14,23 @@ export const isBlobConfigured = (): boolean => Boolean(process.env.BLOB_READ_WRI
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStr = (v: unknown): v is string => typeof v === 'string'
-const isAssetRef = (v: unknown) => isObj(v) && isStr(v.assetId) && ASSET_ID.test(v.assetId) && isStr(v.alt)
-
 const isOptionalSize = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v > 0)
+const isAssetRef = (v: unknown) =>
+	isObj(v) &&
+	isStr(v.assetId) &&
+	ASSET_ID.test(v.assetId) &&
+	isStr(v.alt) &&
+	isOptionalSize(v.width) &&
+	isOptionalSize(v.height)
+const isOptionalWidths = (v: unknown) =>
+	v === undefined || (Array.isArray(v) && v.every((w) => Number.isInteger(w) && w > 0))
 
 function isBlock(v: unknown): boolean {
 	if (!isObj(v) || !isStr(v.id)) return false
 	if (v.type === 'text' || v.type === 'poetry') {
 		return isStr(v.content) && (v.mood === undefined || (isStr(v.mood) && MOODS.includes(v.mood)))
 	}
-	return (
-		(v.type === 'photograph' || v.type === 'watercolor') &&
-		isAssetRef(v) &&
-		isOptionalSize(v.width) &&
-		isOptionalSize(v.height)
-	)
+	return (v.type === 'photograph' || v.type === 'watercolor') && isAssetRef(v) && isOptionalWidths(v.widths)
 }
 
 /** Validation minimale de la forme (pas du fond) : le contenu vient de Blob, écrit par le propriétaire. */
@@ -55,12 +57,16 @@ export function isLoveshipContent(v: unknown): v is LoveshipContent {
 		isObj(bouquet) &&
 		isAssetRef(bouquet.lily) &&
 		isAssetRef(bouquet.gerbera) &&
+		isAssetRef(bouquet.final) &&
 		isObj(audio) &&
 		Array.isArray(audio.layers) &&
 		audio.layers.every(
 			(l: unknown) =>
 				isObj(l) && isStr(l.id) && AUDIO_LAYERS.includes(l.id) && isStr(l.assetId) && ASSET_ID.test(l.assetId),
-		)
+		) &&
+		// null et les non-objets sont refusés : seul `undefined` signifie « pas de repli »
+		(audio.fallback === undefined ||
+			(isObj(audio.fallback) && isStr(audio.fallback.assetId) && ASSET_ID.test(audio.fallback.assetId)))
 	)
 }
 
@@ -71,6 +77,8 @@ export function referencedAssetIds(content: LoveshipContent): Set<string> {
 		content.bouquet.gerbera.assetId,
 		...content.audio.layers.map((l) => l.assetId),
 	]
+	ids.push(content.bouquet.final.assetId)
+	if (content.audio.fallback) ids.push(content.audio.fallback.assetId)
 	for (const block of content.letter) if ('assetId' in block) ids.push(block.assetId)
 	return new Set(ids)
 }

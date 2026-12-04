@@ -62,6 +62,7 @@ describe('stockage local : clés', () => {
 		assert.equal(storage.getIntroductionSeen(), true)
 		storage.setIntroductionSeen(false)
 		assert.equal(storage.getIntroductionSeen(), false)
+		assert.equal(storage.getAudioEnabled(), true) // défaut : activée
 		storage.setAudioEnabled(true)
 		assert.equal(storage.getAudioEnabled(), true)
 		storage.setAudioEnabled(false)
@@ -125,9 +126,9 @@ describe('stockage local : indisponibilité', () => {
 
 	it('se replie sur la mémoire quand localStorage n’existe pas (ReferenceError)', async () => {
 		const storage = await load()
-		assert.equal(storage.getAudioEnabled(), false)
-		storage.setAudioEnabled(true)
 		assert.equal(storage.getAudioEnabled(), true)
+		storage.setAudioEnabled(false)
+		assert.equal(storage.getAudioEnabled(), false)
 		assert.equal(storage.getAudioVolume(), null)
 		storage.setAudioVolume(0.9)
 		assert.equal(storage.getAudioVolume(), 0.9)

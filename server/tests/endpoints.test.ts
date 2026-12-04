@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
-import { before, describe, it } from 'node:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, beforeEach, describe, it } from 'node:test'
 import { GET as assets } from '../../api/assets.js'
 import { POST as login } from '../../api/auth/login.js'
 import { POST as logout } from '../../api/auth/logout.js'
@@ -152,12 +155,107 @@ describe('GET /api/assets', () => {
 	const get = (path: string, cookie: string | null = sessionCookieHeader()) =>
 		assets(request(path, { cookie: cookie ?? undefined }))
 
+	// Le repli local lit `private/assets/` relativement au cwd : un dossier temporaire isole les tests du disque réel.
+	const startCwd = process.cwd()
+	const savedVercel = process.env.VERCEL
+	let sandbox = ''
+	const local = (name: string, body: string) => writeFile(join(sandbox, 'private/assets', `${name}.webp`), body)
+
+	beforeEach(async () => {
+		if (sandbox) await rm(sandbox, { recursive: true, force: true })
+		sandbox = await mkdtemp(join(tmpdir(), 'loveship-assets-'))
+		await mkdir(join(sandbox, 'private/assets'), { recursive: true })
+		process.chdir(sandbox)
+		delete process.env.VERCEL
+	})
+
+	after(async () => {
+		process.chdir(startCwd)
+		if (savedVercel === undefined) delete process.env.VERCEL
+		else process.env.VERCEL = savedVercel
+		if (sandbox) await rm(sandbox, { recursive: true, force: true })
+	})
+
 	it('répond 401 sans session, même pour un id valide', async () => {
 		assert.equal((await get('/api/assets/photo-versailles', null)).status, 401)
 		assert.equal((await get('/api/assets?id=photo-versailles', 'loveship_session=v1.1.2.AAAA')).status, 401)
 	})
 
-	it('redirige vers le placeholder public quand aucun blob n’existe', async () => {
+	it('répond 401 sans cookie même quand le fichier local existe', async () => {
+		await local('photo-versailles', 'secret')
+		const response = await get('/api/assets/photo-versailles', null)
+		assert.equal(response.status, 401)
+		assert.ok(!(await response.text()).includes('secret'))
+	})
+
+	it('sert le WebP local derrière la session, en en-têtes privés', async () => {
+		await local('photo-versailles', 'octets-webp')
+		const response = await get('/api/assets/photo-versailles')
+		assert.equal(response.status, 200)
+		assert.equal(response.headers.get('content-type'), 'image/webp')
+		assert.equal(response.headers.get('cache-control'), 'private, no-store')
+		assert.equal(await response.text(), 'octets-webp')
+	})
+
+	it('ne sert jamais le repli local quand VERCEL est défini', async () => {
+		process.env.VERCEL = '1'
+		await local('photo-versailles', 'secret')
+		const response = await get('/api/assets/photo-versailles')
+		assert.equal(response.status, 302)
+		assert.equal(response.headers.get('location'), '/placeholders/photo-versailles.svg')
+	})
+
+	describe('?w=', () => {
+		it('sert la variante @w quand elle existe', async () => {
+			await local('photo-versailles', 'complet')
+			await local('photo-versailles@640', 'w640')
+			assert.equal(await (await get('/api/assets/photo-versailles?w=640')).text(), 'w640')
+			assert.equal(await (await get('/api/assets?id=photo-versailles&w=640')).text(), 'w640')
+		})
+
+		it('retombe sur le fichier complet si la variante manque', async () => {
+			await local('photo-versailles', 'complet')
+			await local('photo-versailles@640', 'w640')
+			assert.equal(await (await get('/api/assets/photo-versailles?w=800')).text(), 'complet')
+		})
+
+		it('ignore un w invalide au lieu d’échouer', async () => {
+			await local('photo-versailles', 'complet')
+			await local('photo-versailles@640', 'w640')
+			await local('photo-versailles@0640', 'zero')
+			await writeFile(join(sandbox, 'private/secret.webp'), 'evade')
+			const bad = [
+				'abc',
+				'',
+				'1',
+				'64',
+				'0640',
+				'12345',
+				'640.5',
+				'-640',
+				'640%20',
+				'%20640',
+				'640%0A',
+				'../secret',
+				'..%2Fsecret',
+				'640/../..',
+			]
+			for (const w of bad) {
+				const response = await get(`/api/assets/photo-versailles?w=${w}`)
+				assert.equal(response.status, 200, w)
+				assert.equal(await response.text(), 'complet', w)
+			}
+		})
+
+		it('répond 404 pour un id non référencé, avec ou sans w', async () => {
+			await local('inconnu', 'x')
+			await local('inconnu@640', 'x')
+			assert.equal((await get('/api/assets/inconnu?w=640')).status, 404)
+			assert.equal((await get('/api/assets?id=inconnu&w=640')).status, 404)
+		})
+	})
+
+	it('redirige vers le placeholder public quand aucun blob ni fichier local n’existe', async () => {
 		for (const path of ['/api/assets/photo-versailles', '/api/assets?id=photo-versailles']) {
 			const response = await get(path)
 			assert.equal(response.status, 302, path)
@@ -165,6 +263,14 @@ describe('GET /api/assets', () => {
 			assert.equal(response.headers.get('cache-control'), 'private, no-store')
 		}
 		assert.equal((await get('/api/assets/fleur-gerbera')).status, 302)
+	})
+
+	it('répond 404 (pas de redirection) pour une piste audio du placeholder sans blob, 401 sans session', async () => {
+		for (const id of ['audio-piano', 'audio-guitar', 'audio-drums', 'audio-bass', 'audio-other', 'audio-mix']) {
+			assert.equal((await get(`/api/assets/${id}`)).status, 404, id)
+			assert.equal((await get(`/api/assets?id=${id}`)).status, 404, id)
+			assert.equal((await get(`/api/assets/${id}`, null)).status, 401, id)
+		}
 	})
 
 	it('répond 404 pour un id absent du contenu ou invalide', async () => {

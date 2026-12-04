@@ -175,15 +175,35 @@ html[data-mood="luminous"] {
 
 	/* Tirage photographique */
 	.print {
+		/* Pose : --s = côté (-1 gauche, 1 droite), --tilt et --drift = variation par tirage (data-pose) */
+		--s: -1;
+		--tilt: -0.8deg;
+		--drift: 0rem;
 		width: min(100%, 26rem);
 		margin: 5rem auto;
-		padding: 0.55rem;
+		padding: 0.5rem;
 		background: var(--color-ivory-bright);
-		box-shadow: var(--shadow-print);
-		rotate: -0.6deg;
+		/* plus légère que --shadow-print, qui reste celle de la finale et du contrôle audio */
+		box-shadow:
+			0 1px 2px rgb(56 45 41 / 0.08),
+			0 6px 18px -10px rgb(56 45 41 / 0.2);
+		rotate: var(--tilt);
+		translate: calc(var(--s) * var(--drift)) 0;
 	}
 	.print[data-side="right"] {
-		rotate: 0.5deg;
+		--s: 1;
+	}
+	.print[data-pose="1"] {
+		--tilt: 0.6deg;
+		--drift: 1rem;
+	}
+	.print[data-pose="2"] {
+		--tilt: -0.3deg;
+		--drift: -0.5rem;
+	}
+	/* Portrait : largeur réduite pour que la hauteur reste proche de celle des paysages */
+	.print[data-portrait] {
+		width: min(100%, 15rem);
 	}
 	.print img {
 		display: block;
@@ -193,12 +213,32 @@ html[data-mood="luminous"] {
 		background: var(--color-ivory-deep);
 	}
 
-	/* Aquarelle fondue dans l'ivoire */
+	/*
+	 * Aquarelle fondue dans l'ivoire : le masque n'atténue que la frange (4 % / 5 %) des quatre côtés.
+	 * 3e calque : tache de révélation, animée par GSAP via --wash-r (au repos 110 = tout visible).
+	 */
 	.wash {
-		margin-block: 4rem;
+		--wash-r: 110;
+		margin-block: 6rem;
 		mix-blend-mode: multiply;
-		-webkit-mask-image: radial-gradient(ellipse at center, #000 52%, transparent 98%);
-		mask-image: radial-gradient(ellipse at center, #000 52%, transparent 98%);
+		-webkit-mask-image:
+			linear-gradient(to right, transparent, #000 4%, #000 96%, transparent),
+			linear-gradient(to bottom, transparent, #000 5%, #000 95%, transparent),
+			radial-gradient(
+				ellipse farthest-corner at center,
+				#000 calc(var(--wash-r) * 1%),
+				transparent calc(var(--wash-r) * 1% + 30%)
+			);
+		mask-image:
+			linear-gradient(to right, transparent, #000 4%, #000 96%, transparent),
+			linear-gradient(to bottom, transparent, #000 5%, #000 95%, transparent),
+			radial-gradient(
+				ellipse farthest-corner at center,
+				#000 calc(var(--wash-r) * 1%),
+				transparent calc(var(--wash-r) * 1% + 30%)
+			);
+		-webkit-mask-composite: source-in;
+		mask-composite: intersect;
 	}
 	.wash img {
 		display: block;
@@ -232,19 +272,17 @@ html[data-mood="luminous"] {
 	.print {
 		width: min(100%, 30rem);
 		margin-block: 7rem;
+		translate: calc(var(--s) * (3rem + var(--drift))) 0;
 	}
-	.print[data-side="left"] {
-		translate: -3rem 0;
-	}
-	.print[data-side="right"] {
-		translate: 3rem 0;
+	.print[data-portrait] {
+		width: min(100%, 17rem);
 	}
 	/* Sur ordinateur, l'aquarelle déborde largement de la colonne */
 	.wash {
 		position: relative;
 		left: 50%;
 		width: min(60rem, 100vw - 4rem);
-		margin-block: 6rem;
+		margin-block: 9rem;
 		translate: -50% 0;
 	}
 }

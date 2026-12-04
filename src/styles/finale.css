@@ -63,13 +63,94 @@ html[data-step][data-step="KEEPSAKE"] {
 	}
 
 	/* --- Promesse : plus étroite, plus aérée, plus intime que la lettre --- */
+	/* Feuille opaque en <dialog> modal ; fermée, elle glisse vers l'onglet du bord droit (display/overlay discrets). */
 	.promise {
-		width: min(26rem, 100% - 2 * var(--spacing-gutter));
-		margin-inline: auto;
-		padding-block: 8svh 6svh;
+		width: min(34rem, 100% - 2 * var(--spacing-gutter));
+		max-height: min(92svh, 60rem);
+		margin: auto;
+		padding: clamp(2.5rem, 8svh, 4.5rem) clamp(1.75rem, 8vw, 3.5rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		color: inherit;
+		border: 0;
+		background-color: var(--color-ivory);
+		background-image: url("/textures/paper.svg");
+		background-size: 24rem;
+		box-shadow: var(--shadow-print);
+		transform-origin: right center;
+		transition:
+			opacity 0.5s ease,
+			transform 0.6s cubic-bezier(0.5, 0, 0.2, 1),
+			overlay 0.6s allow-discrete,
+			display 0.6s allow-discrete;
+	}
+	.promise:not([open]) {
+		opacity: 0;
+		transform: translateX(50vw) scale(0.08);
+	}
+	@starting-style {
+		.promise[open] {
+			opacity: 0;
+			transform: translateY(1.5rem);
+		}
+	}
+	.promise::backdrop {
+		background: rgb(30 22 20 / 0.55);
+		transition:
+			opacity 0.5s ease,
+			overlay 0.6s allow-discrete,
+			display 0.6s allow-discrete;
+	}
+	.promise:not([open])::backdrop {
+		opacity: 0;
+	}
+	@starting-style {
+		.promise[open]::backdrop {
+			opacity: 0;
+		}
+	}
+	/* La page derrière la modale ne défile pas. */
+	html:has(.promise[open]) {
+		overflow: hidden;
 	}
 	.promise:focus {
 		outline: none;
+	}
+	.promise > .promise-close {
+		display: block;
+		margin: 3.5rem auto 0;
+	}
+	/* Onglet du bord droit : visible seulement quand la feuille est fermée. */
+	.promise-tab {
+		position: fixed;
+		top: 50%;
+		right: 0;
+		z-index: 30;
+		display: grid;
+		place-items: center;
+		width: calc(2.75rem + env(safe-area-inset-right));
+		height: 3.5rem;
+		padding-right: env(safe-area-inset-right);
+		translate: 0 -50%;
+		color: var(--color-bordeaux);
+		background-color: var(--color-ivory);
+		border-radius: 0.5rem 0 0 0.5rem;
+		box-shadow: var(--shadow-print);
+		opacity: 0.85;
+		transition: opacity 0.3s;
+	}
+	.promise-tab:hover,
+	.promise-tab:focus-visible {
+		opacity: 1;
+	}
+	.promise[open] + .promise-tab {
+		display: none;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.promise,
+		.promise::backdrop {
+			transition: none;
+		}
 	}
 	.promise > * + * {
 		margin-top: 2.6rem;
@@ -99,10 +180,10 @@ html[data-step][data-step="KEEPSAKE"] {
 		--scene-k: 1.12;
 		--extra-w: calc(var(--card-w) * var(--extra) / 100 * (var(--scene-k) - 1));
 	}
-	/* Smartphone portrait : la carte reste en 3:2 mais le bouquet se joue bien plus grand que sa place sur la carte. */
+	/* Smartphone portrait : la carte reste en 3:2 mais le bouquet se joue bien plus grand que sa place sur la carte (presque pleine largeur). */
 	@media (max-width: 40rem) {
 		.finale-frame {
-			--scene-k: 2;
+			--scene-k: 2.6;
 		}
 	}
 	.finale-stage {
@@ -115,13 +196,33 @@ html[data-step][data-step="KEEPSAKE"] {
 
 	/* --- Bouquet --- */
 	.bouquet {
+		overflow-x: clip; /* la lumière et la scène agrandie ne débordent jamais de l'écran */
 		padding-top: calc(var(--spacing-breath) + var(--extra-w));
 		padding-bottom: var(--extra-w);
 	}
+	/* Lumière champagne derrière la scène, comme .envelope-stage::before : seule l'opacité évolue (--glow, animé par GSAP). */
+	.bouquet .finale-stage {
+		--glow: 0;
+	}
+	.bouquet .finale-stage::before {
+		content: "";
+		position: absolute;
+		inset: -45% -30%;
+		background: radial-gradient(closest-side, rgb(229 211 181 / 0.5), transparent);
+		opacity: var(--glow);
+		pointer-events: none;
+	}
+	/*
+	 * Les trois aquarelles partagent un même cadre 2:3 (1024 x 1536) : chaque calque le remplit, les mouvements se font
+	 * en pourcentages de ce cadre. Au repos : bouquet entier visible, fleurs isolées masquées.
+	 * --front / --soft (% de la hauteur) : front doux qui descend ; les deux masques sont complémentaires.
+	 * --reveal / --rx / --ry : tache de pigment qui découvre chaque fleur depuis sa tête (comme .wash).
+	 */
 	.bouquet-art {
+		--front: 110;
+		--soft: 4;
 		position: absolute;
 		z-index: 2; /* au-dessus de la carte, qui se découvre dessous */
-		overflow: visible;
 		pointer-events: none;
 		transform: translate(var(--dx), var(--dy)) scale(var(--scene-k));
 	}
@@ -129,6 +230,43 @@ html[data-step][data-step="KEEPSAKE"] {
 		.bouquet-art {
 			transform: none;
 		}
+	}
+	.bouquet-layer {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+	.bouquet-layer img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		user-select: none;
+	}
+	/* Pas de -webkit-mask-image ici : le minifieur du build l'ajoute lui-même. */
+	.bouquet-art [data-part="whole"] {
+		mask-image: linear-gradient(
+			to bottom,
+			#000 calc((var(--front) - var(--soft)) * 1%),
+			transparent calc((var(--front) + var(--soft)) * 1%)
+		);
+	}
+	.bouquet-art [data-part="isolated"] {
+		mask-image: linear-gradient(
+			to bottom,
+			transparent calc((var(--front) - var(--soft)) * 1%),
+			#000 calc((var(--front) + var(--soft)) * 1%)
+		);
+	}
+	.bouquet-art :is([data-part="lily"], [data-part="gerbera"]) {
+		--reveal: 110;
+		--rx: 50;
+		--ry: 50;
+		mask-image: radial-gradient(
+			ellipse farthest-corner at calc(var(--rx) * 1%) calc(var(--ry) * 1%),
+			#000 calc(var(--reveal) * 1%),
+			transparent calc(var(--reveal) * 1% + 30%)
+		);
 	}
 
 	/* --- Carte souvenir --- */
@@ -140,6 +278,17 @@ html[data-step][data-step="KEEPSAKE"] {
 	/* Tant que le bouquet n'est pas achevé, la carte est montée mais invisible et inatteignable. */
 	.keepsake:not([data-ready]) :is(.keepsake-paper, .keepsake-line, .keepsake-rule, .keepsake-actions) {
 		visibility: hidden;
+	}
+	/* Mouvement réduit : pas de chorégraphie (GSAP ne joue rien), la carte se découvre par un simple fondu. */
+	@media (prefers-reduced-motion: reduce) {
+		.keepsake[data-ready] :is(.keepsake-paper, .keepsake-line, .keepsake-rule, .keepsake-actions) {
+			animation: keepsake-fade 0.9s ease both;
+		}
+		@keyframes keepsake-fade {
+			from {
+				opacity: 0;
+			}
+		}
 	}
 	.keepsake-paper {
 		position: absolute;

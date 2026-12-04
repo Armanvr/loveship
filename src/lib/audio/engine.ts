@@ -1,10 +1,9 @@
 // Moteur Web Audio : couches synchronisées sur une même horloge, fondus par rampes, pause/reprise.
 // Indépendant de Preact et du contenu : les buffers viennent d'une source injectable (`loadBuffer`).
 
-import { fade } from '../../config/audio'
-import type { Mood } from '../../types/content.ts'
-import { assetUrl } from '../api'
-import { type LayerSource, layerGains, masterTarget, uniqueLayers } from './mix'
+import { fade, limiter, type MixProfile } from '../../config/audio.ts'
+import { assetUrl } from '../api.ts'
+import { type LayerSource, layerGains, loopPoints, masterTarget, uniqueLayers } from './mix.ts'
 
 /** Fournit le buffer décodé d'une couche. Peut rejeter : la couche est alors ignorée. */
 export type LoadBuffer = (assetId: string, context: AudioContext) => Promise<AudioBuffer>
@@ -15,11 +14,38 @@ const fetchBuffer: LoadBuffer = async (assetId, context) => {
 	return context.decodeAudioData(await response.arrayBuffer())
 }
 
+// Contexte partagé, débloqué dans un geste (envoi du mot de passe) avant que le moteur n'existe.
+let shared: AudioContext | undefined
+
+function newContext() {
+	const context = new AudioContext({ latencyHint: 'playback' })
+	// iOS : sans cela le commutateur silencieux coupe le Web Audio.
+	const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+	if (session) session.type = 'playback'
+	return context
+}
+
+/** À appeler de façon synchrone dans un geste : crée (une fois) et reprend le contexte. Ni requête ni son. Ne lève jamais. */
+export function unlockAudio() {
+	try {
+		if (!shared || shared.state === 'closed') shared = newContext()
+		shared.resume().catch(() => {})
+	} catch {
+		// pas d'audio : le site reste utilisable
+	}
+}
+
+/** Ferme le contexte débloqué si personne ne s'en sert (contenu sans musique). */
+export function releaseAudio() {
+	shared?.close().catch(() => {})
+	shared = undefined
+}
+
 export interface AudioEngine {
 	/** À appeler dans un geste de l'utilisatrice (autoplay). Idempotent. false : aucune couche n'a pu être chargée. */
 	play(): Promise<boolean>
 	pause(): void
-	setMood(mood: Mood): void
+	setProfile(profile: MixProfile): void
 	/** Volume général de 0 à 1. */
 	setVolume(volume: number): void
 	/** Vrai quand le contexte tourne réellement (faux tant qu'un geste manque). */
@@ -29,9 +55,13 @@ export interface AudioEngine {
 
 interface Options {
 	layers: readonly LayerSource[]
-	mood: Mood
+	profile: MixProfile
 	volume: number
 	loadBuffer?: LoadBuffer
+	/** Mixage unique joué quand aucune couche n'a pu être chargée. */
+	fallback?: LayerSource
+	/** Secondes ajoutées au point de départ (dev : écouter la jointure de boucle). */
+	startOffset?: number
 }
 
 /** Rampe linéaire depuis la valeur courante : jamais de saut. */
@@ -44,12 +74,14 @@ function ramp(param: AudioParam, context: AudioContext, target: number, seconds:
 
 export function createAudioEngine({
 	layers: allLayers,
-	mood: initialMood,
+	profile: initialProfile,
 	volume: initialVolume,
 	loadBuffer = fetchBuffer,
+	fallback,
+	startOffset = 0,
 }: Options): AudioEngine {
 	const layers = uniqueLayers(allLayers)
-	let mood = initialMood
+	let profile = initialProfile
 	let volume = initialVolume
 	let playing = false
 	let hidden = document.hidden
@@ -58,7 +90,7 @@ export function createAudioEngine({
 
 	let context: AudioContext | undefined
 	let master: GainNode | undefined
-	const gains = new Map<string, GainNode>()
+	const gains = new Map<LayerSource['id'], GainNode>()
 	const sources: AudioBufferSourceNode[] = []
 	let loading: Promise<boolean> | undefined
 
@@ -68,7 +100,8 @@ export function createAudioEngine({
 		clearTimeout(suspendTimer)
 		const audible = playing && !hidden
 		if (audible) {
-			if (context.state !== 'running') context.resume().catch(() => {})
+			// Sans condition : un suspend() en cours laisse encore `state` à 'running' et la reprise serait perdue.
+			context.resume().catch(() => {})
 			ramp(master.gain, context, masterTarget(volume, playing, hidden), fade.resume)
 		} else {
 			ramp(master.gain, context, 0, fade.pause)
@@ -77,23 +110,38 @@ export function createAudioEngine({
 		}
 	}
 
-	function applyMood(seconds: number) {
+	function applyProfile(seconds: number) {
 		if (!context) return
-		const targets = layerGains(
-			mood,
-			layers.map((layer) => layer.id),
-		)
-		for (const [id, gain] of gains) ramp(gain.gain, context, targets[id as keyof typeof targets] ?? 0, seconds)
+		const targets = layerGains(profile, [...gains.keys()])
+		for (const [id, gain] of gains) ramp(gain.gain, context, targets[id] ?? 0, seconds)
 	}
 
-	async function load(ctx: AudioContext) {
-		const results = await Promise.allSettled(layers.map(async (layer) => loadBuffer(layer.assetId, ctx)))
-		if (disposed) return false
-		// Une couche en échec est ignorée : l'expérience continue avec les autres, ou en silence.
-		const loaded = layers.flatMap((layer, i) => {
+	function addGain(ctx: AudioContext, id: LayerSource['id']) {
+		const gain = ctx.createGain()
+		gain.gain.value = 0
+		// biome-ignore lint/style/noNonNullAssertion: `master` est posé avant tout chargement
+		gain.connect(master!)
+		gains.set(id, gain)
+	}
+
+	/** Une couche en échec est ignorée : l'expérience continue avec les autres, ou en silence. */
+	async function decode(ctx: AudioContext, list: readonly LayerSource[]) {
+		const results = await Promise.allSettled(list.map(async (layer) => loadBuffer(layer.assetId, ctx)))
+		return list.flatMap((layer, i) => {
 			const result = results[i]
 			return result?.status === 'fulfilled' ? [{ id: layer.id, buffer: result.value }] : []
 		})
+	}
+
+	async function load(ctx: AudioContext) {
+		let loaded = await decode(ctx, layers)
+		if (disposed) return false
+		// Repli à l'exécution : aucun stem décodé (mémoire, réseau) -> le mixage unique, s'il n'était pas déjà la couche jouée.
+		if (loaded.length === 0 && fallback && layers.every((layer) => layer.assetId !== fallback.assetId)) {
+			addGain(ctx, 'mix')
+			loaded = await decode(ctx, [{ ...fallback, id: 'mix' }])
+			if (disposed) return false
+		}
 		if (loaded.length === 0) return false
 
 		// Horloge commune : tous les départs sont planifiés au même instant, les boucles tournent ensuite sans dérive.
@@ -102,13 +150,16 @@ export function createAudioEngine({
 			const source = ctx.createBufferSource()
 			source.buffer = buffer
 			source.loop = true
+			const { start, end } = loopPoints(buffer.duration)
+			source.loopStart = start
+			source.loopEnd = end
 			const gain = gains.get(id)
 			if (!gain) continue
 			source.connect(gain)
-			source.start(t0)
+			source.start(t0, start + startOffset)
 			sources.push(source)
 			// Entrée en fondu depuis le silence, sans toucher aux couches qui échouent.
-			ramp(gain.gain, ctx, layerGains(mood, [id])[id] ?? 0, fade.start, 0)
+			ramp(gain.gain, ctx, layerGains(profile, [id])[id] ?? 0, fade.start, 0)
 		}
 		return true
 	}
@@ -119,26 +170,30 @@ export function createAudioEngine({
 	}
 	document.addEventListener('visibilitychange', onVisibility)
 
+	/** Réutilise le contexte débloqué, sinon en crée un (play() dans un geste). */
+	function ensureContext() {
+		if (!context) {
+			context = shared && shared.state !== 'closed' ? shared : newContext()
+			master = context.createGain()
+			master.gain.value = 0
+			// Limiteur de sécurité : la somme des stems est déjà sous 0 dBFS.
+			const limiterNode = context.createDynamicsCompressor()
+			for (const [name, value] of Object.entries(limiter)) limiterNode[name as keyof typeof limiter].value = value
+			master.connect(limiterNode).connect(context.destination)
+			for (const { id } of layers) addGain(context, id)
+			loading = load(context)
+		}
+		return context
+	}
+
 	return {
 		play() {
 			playing = true
 			if (disposed) return Promise.resolve(false)
-			if (!context) {
-				// Le contexte naît ici, dans le geste. resume() est appelé de façon synchrone (Safari iOS l'exige).
-				context = new AudioContext({ latencyHint: 'playback' })
-				// iOS : sans cela le commutateur silencieux coupe le Web Audio.
-				const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
-				if (session) session.type = 'playback'
-				master = context.createGain()
-				master.gain.value = 0
-				master.connect(context.destination)
-				for (const { id } of layers) {
-					const gain = context.createGain()
-					gain.gain.value = 0
-					gain.connect(master)
-					gains.set(id, gain)
-				}
-				loading = load(context)
+			try {
+				ensureContext()
+			} catch {
+				return Promise.resolve(false) // pas d'AudioContext (vieux Safari) : bouton coupé, site intact
 			}
 			sync()
 			// biome-ignore lint/style/noNonNullAssertion: `loading` est posé avec le contexte
@@ -148,9 +203,9 @@ export function createAudioEngine({
 			playing = false
 			sync()
 		},
-		setMood(next) {
-			mood = next
-			applyMood(fade.mood)
+		setProfile(next) {
+			profile = next
+			applyProfile(fade.profile)
 		},
 		setVolume(next) {
 			volume = next
@@ -167,10 +222,12 @@ export function createAudioEngine({
 			for (const source of sources) {
 				try {
 					source.stop()
+					source.disconnect()
 				} catch {
 					// déjà arrêtée
 				}
 			}
+			if (context === shared) shared = undefined
 			context?.close().catch(() => {})
 		},
 	}

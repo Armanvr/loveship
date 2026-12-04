@@ -1,19 +1,22 @@
 // Banc d'essai audio : DÉVELOPPEMENT UNIQUEMENT (chargé par import() derrière import.meta.env.DEV, absent du build).
-// Couches synthétiques rendues par OfflineAudioContext : aucun fichier, aucune requête, aucune musique externe.
-// `?audio-bench&fail` simule l'échec de la couche texture (elle doit être ignorée, le reste continue).
+// Par défaut : cinq couches synthétiques rendues par OfflineAudioContext (aucun fichier, aucune requête).
+// `?audio-bench&fail` simule l'échec de la couche other (elle doit être ignorée, le reste continue).
+// `&real` : charge les vrais fichiers /private/audio/<id>.m4a (servis par Vite en dev) ; `&mix` : la couche unique du repli.
+// `&offset=230` : démarre 230 s plus loin, pour écouter la jointure de boucle.
 import { useEffect, useState } from 'preact/hooks'
-import { mix } from '../../config/audio'
-import { type AudioEngine, createAudioEngine, type LoadBuffer } from '../../lib/audio/engine'
-import { type LayerSource, layerGains, masterGain } from '../../lib/audio/mix'
-import type { AudioLayerId, Mood } from '../../types/content.ts'
+import { LOOP_SECONDS, type MixProfile, profiles, STEMS } from '../../config/audio'
+import { createAudioEngine, type LoadBuffer } from '../../lib/audio/engine'
+import { type LayerSource, layerGains, loopPoints, masterGain } from '../../lib/audio/mix'
+import type { AudioLayerId } from '../../types/content.ts'
 
 const RATE = 32000
-const LOOP = 8 // secondes ; les quatre couches bouclent sur la même durée pour que la synchro s'entende
-const LAYERS: LayerSource[] = (['piano', 'texture', 'harmony', 'pads'] as const).map((id) => ({
-	id,
-	assetId: `bench-${id}`,
-}))
-const MOODS = Object.keys(mix) as Mood[]
+const LOOP = 8 // secondes ; les cinq couches bouclent sur la même durée pour que la synchro s'entende
+const params = new URLSearchParams(location.search)
+const REAL = params.has('real') || params.has('mix') // le repli n'existe qu'en fichier réel
+const LAYERS: LayerSource[] = params.has('mix')
+	? [{ id: 'mix', assetId: 'mix' }]
+	: STEMS.map((id) => ({ id, assetId: REAL ? id : `bench-${id}` }))
+const PROFILES = Object.keys(profiles) as MixProfile[]
 
 const note = (
 	ctx: OfflineAudioContext,
@@ -40,8 +43,12 @@ const SYNTH: Record<AudioLayerId, (ctx: OfflineAudioContext) => void> = {
 	piano: (ctx) => {
 		for (const [i, freq] of [220, 277.18, 329.63, 440].entries()) note(ctx, freq, i * 2, 1.9, 0.5, 'triangle')
 	},
+	// Un coup sec par seconde.
+	drums: (ctx) => {
+		for (let i = 0; i < LOOP; i++) note(ctx, 60, i, 0.15, 0.6, 'square')
+	},
 	// Souffle filtré, très léger.
-	texture: (ctx) => {
+	other: (ctx) => {
 		const buffer = ctx.createBuffer(1, RATE * LOOP, RATE)
 		for (const [i] of buffer.getChannelData(0).entries()) buffer.getChannelData(0)[i] = Math.random() - 0.5
 		const source = ctx.createBufferSource()
@@ -53,7 +60,7 @@ const SYNTH: Record<AudioLayerId, (ctx: OfflineAudioContext) => void> = {
 		source.start()
 	},
 	// Deux accords de 4 s, enveloppe nulle aux jointures (boucle sans clic).
-	harmony: (ctx) => {
+	guitar: (ctx) => {
 		for (const [i, chord] of [
 			[261.63, 329.63, 392],
 			[246.94, 311.13, 369.99],
@@ -61,7 +68,7 @@ const SYNTH: Record<AudioLayerId, (ctx: OfflineAudioContext) => void> = {
 			for (const freq of chord) note(ctx, freq, i * 4, 3.9, 0.15, 'sine')
 	},
 	// Nappe lente : un souffle unique sur 8 s.
-	pads: (ctx) => {
+	bass: (ctx) => {
 		for (const freq of [110, 164.81, 329.63]) {
 			const osc = ctx.createOscillator()
 			const gain = ctx.createGain()
@@ -77,21 +84,43 @@ const SYNTH: Record<AudioLayerId, (ctx: OfflineAudioContext) => void> = {
 }
 
 const loadSynthetic: LoadBuffer = async (assetId) => {
-	if (assetId === 'bench-texture' && new URLSearchParams(location.search).has('fail')) throw new Error('échec simulé')
+	if (assetId === 'bench-other' && params.has('fail')) throw new Error('échec simulé')
 	const ctx = new OfflineAudioContext(1, RATE * LOOP, RATE)
 	SYNTH[assetId.replace('bench-', '') as AudioLayerId](ctx)
 	return ctx.startRendering()
 }
 
+const loadReal: LoadBuffer = async (assetId, ctx) => {
+	const response = await fetch(`/private/audio/${assetId}.m4a`)
+	if (!response.ok) throw new Error(`HTTP ${response.status}`)
+	return ctx.decodeAudioData(await response.arrayBuffer())
+}
+
 const button = 'min-h-11 rounded border border-bordeaux px-4 aria-pressed:bg-bordeaux aria-pressed:text-ivory'
 
 export function AudioBench() {
-	const [mood, setMood] = useState<Mood>('playful')
+	const [profile, setProfile] = useState<MixProfile>('introduction')
+	const [info, setInfo] = useState<string[]>([])
 	const [volume, setVolume] = useState(0.6)
 	const [playing, setPlaying] = useState(false)
 	const [status, setStatus] = useState('arrêté')
-	const [engine] = useState<AudioEngine>(() =>
-		createAudioEngine({ layers: LAYERS, mood: 'playful', volume: 0.6, loadBuffer: loadSynthetic }),
+	const [engine] = useState(() =>
+		createAudioEngine({
+			layers: LAYERS,
+			profile: 'introduction',
+			volume: 0.6,
+			startOffset: Number(params.get('offset')) || 0,
+			// Note la durée, la taille et les points de boucle de chaque buffer décodé : sert à vérifier le décodage par navigateur.
+			loadBuffer: async (assetId, ctx) => {
+				const buffer = await (REAL ? loadReal : loadSynthetic)(assetId, ctx)
+				const { start, end } = loopPoints(buffer.duration)
+				setInfo((list) => [
+					...list,
+					`${assetId} : ${buffer.duration.toFixed(4)} s, ${buffer.length} éch. à ${buffer.sampleRate} Hz, boucle ${start.toFixed(4)} -> ${end.toFixed(4)} s`,
+				])
+				return buffer
+			},
+		}),
 	)
 	useEffect(() => () => engine.dispose(), [engine])
 
@@ -107,32 +136,35 @@ export function AudioBench() {
 	}
 
 	const gains = layerGains(
-		mood,
+		profile,
 		LAYERS.map((layer) => layer.id),
 	)
 	return (
 		<main class='mx-auto flex max-w-letter flex-col gap-6 p-6 font-text'>
 			<h1 class='font-display text-3xl'>Banc d’essai audio (dev)</h1>
 			<p>
-				État : {status}. Boucle de {LOOP} s, un piano toutes les 2 s (repère de synchro).
+				État : {status}.{' '}
+				{REAL
+					? `Fichiers réels : boucle de ${LOOP_SECONDS} s (points de boucle ci-dessous).`
+					: `Boucle de ${LOOP} s, un piano toutes les 2 s (repère de synchro).`}
 			</p>
 			<button type='button' class={button} aria-pressed={playing} onClick={toggle}>
 				{playing ? 'Pause' : 'Lecture'}
 			</button>
 			<fieldset class='flex flex-wrap gap-2'>
-				<legend class='sr-only'>Ambiance</legend>
-				{MOODS.map((m) => (
+				<legend class='sr-only'>Profil</legend>
+				{PROFILES.map((p) => (
 					<button
 						type='button'
-						key={m}
+						key={p}
 						class={button}
-						aria-pressed={mood === m}
+						aria-pressed={profile === p}
 						onClick={() => {
-							setMood(m)
-							engine.setMood(m)
+							setProfile(p)
+							engine.setProfile(p)
 						}}
 					>
-						{m}
+						{p}
 					</button>
 				))}
 			</fieldset>
@@ -157,6 +189,11 @@ export function AudioBench() {
 					<li key={id}>
 						{id} : {gain?.toFixed(2)}
 					</li>
+				))}
+			</ul>
+			<ul class='font-mono text-xs'>
+				{info.map((line) => (
+					<li key={line}>{line}</li>
 				))}
 			</ul>
 		</main>

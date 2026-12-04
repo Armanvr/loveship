@@ -1,6 +1,6 @@
 import type { LoveshipContent, Mood, NarrativeBlock } from '../../src/types/content.js'
 
-// Contenu de remplissage : volontairement neutre, sans souvenir, date, lieu ni détail personnel.
+// Contenu de remplissage : volontairement neutre, sans souvenir, lieu ni détail personnel (seule la date de la carte est définitive).
 // Chaque bloc décrit ce que le passage définitif contiendra. Le contenu réel vit dans Vercel Blob
 // (content/loveship.json) et remplace celui-ci dès qu'il est présent.
 
@@ -11,32 +11,38 @@ const text = (id: string, content: string, mood?: Mood): NarrativeBlock => ({
 	...(mood && { mood }),
 })
 const poetry = (id: string, content: string): NarrativeBlock => ({ id, type: 'poetry', content })
-// Dimensions = viewBox de chaque SVG de public/placeholders/.
-const SIZES: Record<string, { width: number; height: number }> = {
-	'photo-versailles': { width: 1200, height: 900 },
-	'photo-velo': { width: 960, height: 1200 },
-	'photo-londres': { width: 1200, height: 800 },
-	'photo-bretagne': { width: 1000, height: 1000 },
-	'photo-aujourdhui': { width: 900, height: 1200 },
-	'photo-commencement': { width: 1500, height: 900 },
-	'aquarelle-repas': { width: 1600, height: 900 },
-	'aquarelle-film': { width: 1600, height: 900 },
-	'aquarelle-jeux': { width: 1600, height: 900 },
-	'aquarelle-astronomie-lego': { width: 1600, height: 900 },
-	'aquarelle-horizon': { width: 1600, height: 900 },
+// Dimensions réelles des originaux et variantes `?w=` produites par `npm run optimize-images`
+// (le script écrit les mêmes valeurs dans private/assets/dimensions.json : à garder alignées).
+const PHOTO = { width: 1448, height: 1086, widths: [640, 960] }
+const WATERCOLOR = { width: 1536, height: 1024, widths: [768, 1152] }
+const SIZES: Record<string, { width: number; height: number; widths: number[] }> = {
+	'photo-versailles': PHOTO,
+	'photo-velo': PHOTO,
+	// portrait : 960 n'est pas assez plus petit que 1086 pour valoir une variante
+	'photo-londres': { width: 1086, height: 1448, widths: [640] },
+	'photo-bretagne': PHOTO,
+	'photo-aujourdhui': PHOTO,
+	'photo-commencement': PHOTO,
+	'aquarelle-repas': WATERCOLOR,
+	'aquarelle-film': WATERCOLOR,
+	'aquarelle-jeux': WATERCOLOR,
+	'aquarelle-astronomie-lego': WATERCOLOR,
+	'aquarelle-tendresse': WATERCOLOR,
+	'aquarelle-horizon': WATERCOLOR,
 }
-const photograph = (id: string, assetId: string, slot: string): NarrativeBlock => ({
+const FLOWER = { width: 1024, height: 1536 }
+const photograph = (id: string, assetId: string, alt: string): NarrativeBlock => ({
 	id,
 	type: 'photograph',
 	assetId,
-	alt: `Photographie provisoire : emplacement réservé à ${slot}.`,
+	alt,
 	...SIZES[assetId],
 })
-const watercolor = (id: string, assetId: string, slot: string): NarrativeBlock => ({
+const watercolor = (id: string, assetId: string, alt: string): NarrativeBlock => ({
 	id,
 	type: 'watercolor',
 	assetId,
-	alt: `Aquarelle provisoire : emplacement réservé à ${slot}.`,
+	alt,
 	...SIZES[assetId],
 })
 
@@ -55,12 +61,12 @@ const letter: NarrativeBlock[] = [
 		'l03',
 		"Dans la version définitive, ce paragraphe prolongera l'ouverture avec la même légèreté. Pour l'instant, il se contente de dire ce qu'il remplace : un passage de complicité, écrit plus tard, avec les mots qui conviennent. Rien de ce qui est lu ici n'est destiné à rester.",
 	),
-	photograph('l04', 'photo-versailles', 'la première escapade romantique'),
+	photograph('l04', 'photo-versailles', 'Premier voyage à Versailles.'),
 	text(
 		'l05',
 		"Un texte provisoire encore, placé après la première photographie. Il indique simplement qu'un passage plus personnel viendra ici, en écho à l'image qui précède, une fois les textes et les photographies définitifs réunis. D'ici là, ces phrases occupent la page sans rien dire.",
 	),
-	watercolor('l06', 'aquarelle-repas', 'une scène du quotidien : un repas préparé ensemble'),
+	watercolor('l06', 'aquarelle-repas', 'La complicité en cuisine.'),
 	poetry(
 		'l07',
 		'Ces lignes ne sont pas encore\nles vraies lignes.\nElles attendent, patiemment,\nque les mots justes arrivent\net prennent leur place\nsans bruit.',
@@ -75,7 +81,7 @@ const letter: NarrativeBlock[] = [
 		'l09',
 		"Les lignes qui suivront seront écrites avec soin, sans hâte. Elles s'appuieront sur ce qui a réellement été vécu, et c'est pourquoi rien n'est raconté dans ce texte d'attente, qui n'a d'autre rôle que de remplir la page et de permettre d'éprouver la mise en forme.",
 	),
-	photograph('l10', 'photo-velo', 'la première promenade à vélo'),
+	photograph('l10', 'photo-velo', 'Première balade à vélo.'),
 	poetry(
 		'l11',
 		"Une strophe d'attente,\nsans image et sans souvenir,\nqui dit seulement\nqu'ici viendra un moment de douceur,\nécrit avec les mots\nde celui qui signe cette lettre.",
@@ -84,12 +90,12 @@ const letter: NarrativeBlock[] = [
 		'l12',
 		"Ce paragraphe est un remplissage. Sa fonction est de permettre de vérifier la mise en page, la révélation progressive du texte et l'enchaînement avec les images, avant que la vraie lettre ne soit prête à être déposée. Il sera supprimé sans regret le moment venu.",
 	),
-	watercolor('l13', 'aquarelle-film', 'une scène du quotidien : un film regardé sous un plaid'),
+	watercolor('l13', 'aquarelle-film', 'Un film sous le plaid.'),
 	text(
 		'l14',
 		"Encore un texte provisoire, de longueur moyenne, pour éprouver le défilement sur un téléphone comme sur un ordinateur. Le passage définitif évoquera les petits instants du quotidien, avec simplicité et sans rien forcer ; celui-ci ne fait que réserver l'espace qui lui revient.",
 	),
-	photograph('l15', 'photo-londres', 'le premier voyage à Londres'),
+	photograph('l15', 'photo-londres', 'Premier voyage à Londres.'),
 	// intimate
 	text(
 		'l16',
@@ -104,12 +110,12 @@ const letter: NarrativeBlock[] = [
 		'l18',
 		"Un autre paragraphe provisoire. Il rappelle que la gratitude et la confiance auront leur espace dans la lettre définitive, formulées avec les mots d'Arman, et non avec ces phrases génériques écrites pour patienter. Il est là pour que le rythme de la page soit déjà juste.",
 	),
-	watercolor('l19', 'aquarelle-jeux', 'une scène du quotidien : une soirée de jeux vidéo coopératifs'),
+	watercolor('l19', 'aquarelle-jeux', 'Une soirée de jeux vidéo.'),
 	text(
 		'l20',
 		"Ce passage-ci est volontairement neutre. Il ne contient ni anecdote, ni date, ni lieu : seulement la promesse d'un texte à venir, assez long pour que la lecture de cette partie de la lettre ait sa durée naturelle, sans précipitation et sans temps mort.",
 	),
-	photograph('l21', 'photo-bretagne', 'les premières vacances d’été'),
+	photograph('l21', 'photo-bretagne', 'Premières vacances en Bretagne.'),
 	poetry(
 		'l22',
 		"Une strophe de remplissage\nqui n'attend que d'être remplacée,\net qui laisse à la page\nson souffle, ses blancs\net ses respirations.",
@@ -128,7 +134,7 @@ const letter: NarrativeBlock[] = [
 		'l25',
 		"Quand la lettre sera terminée, ce paragraphe parlera d'admiration et de confiance. D'ici là, il sert de texte d'attente, et sa seule qualité est d'avoir à peu près la longueur d'un vrai passage, de sorte que le défilement soit réaliste dès maintenant.",
 	),
-	watercolor('l26', 'aquarelle-astronomie-lego', 'une scène du quotidien : astronomie et LEGO'),
+	watercolor('l26', 'aquarelle-astronomie-lego', 'La construction du LEGO de la Voie lactée.'),
 	poetry(
 		'l27',
 		"Des vers à venir\nsur ce qui force le respect,\nsur ce qui inspire confiance.\nPour l'instant, un simple repère,\nposé là comme un signet\ndans une page encore blanche.",
@@ -137,7 +143,7 @@ const letter: NarrativeBlock[] = [
 		'l28',
 		"Ce texte provisoire permet de tester la lecture en continu : le défilement, l'apparition progressive des phrases, le retour en arrière dans la lettre. Il sera remplacé sans qu'aucune autre partie du site n'ait à changer, puisque le contenu est séparé de la présentation.",
 	),
-	photograph('l29', 'photo-aujourdhui', 'le couple aujourd’hui'),
+	photograph('l29', 'photo-aujourdhui', 'Notre couple aujourd’hui.'),
 	text(
 		'l30',
 		"Après l'image qui représente le couple aujourd'hui, le texte définitif prolongera le portrait et l'admiration. Ce paragraphe d'attente garde la place et la longueur de ce prolongement, sans rien affirmer et sans rien inventer de ce qui n'a pas encore été écrit.",
@@ -150,6 +156,7 @@ const letter: NarrativeBlock[] = [
 		'l32',
 		"Dernier texte d'attente de cette partie. Il rappelle que chaque passage, chaque photographie et chaque aquarelle pourra être remplacé indépendamment, au fur et à mesure que le contenu définitif sera prêt, sans toucher au reste de l'expérience.",
 	),
+	watercolor('l32-tendresse', 'aquarelle-tendresse', 'La tendresse silencieuse.'),
 	// luminous
 	text(
 		'l33',
@@ -164,7 +171,7 @@ const letter: NarrativeBlock[] = [
 		'l35',
 		"Ce paragraphe provisoire prépare la fin de la lettre. Il décrit ce que sera le passage définitif : un mouvement de joie calme, tourné vers ce qui se célèbre aujourd'hui et vers ce qui reste à venir, écrit avec les mots de son auteur.",
 	),
-	watercolor('l36', 'aquarelle-horizon', 'le couple de dos face à un horizon lumineux'),
+	watercolor('l36', 'aquarelle-horizon', 'Tous nos lendemains.'),
 	text(
 		'l37',
 		"Un texte d'attente encore, pour que la fin de la lettre ait sa longueur réelle. Il sera remplacé par les mots que son auteur choisira, sans que la structure de la page ni le parcours du lecteur n'en soient modifiés.",
@@ -177,14 +184,14 @@ const letter: NarrativeBlock[] = [
 		'l39',
 		'Fin de la lettre provisoire. Le passage de conclusion définitif tiendra ici, en quelques lignes, avant que le parcours ne se poursuive. Tout ce qui précède, textes comme images, pourra être remplacé indépendamment.',
 	),
-	photograph('l40', 'photo-commencement', 'le lieu où tout a commencé'),
+	photograph('l40', 'photo-commencement', 'Le souvenir de nos débuts.'),
 ]
 
 export const placeholderContent: LoveshipContent = {
 	placeholder: true,
 	recipient: 'Victoria',
 	sender: 'Arman',
-	anniversaryDate: null,
+	anniversaryDate: '06 décembre 2026', // définitive : la carte souvenir est imprimée
 	authentication: { subtitle: 'Notre histoire continue.' },
 	introduction: { envelopeText: 'Victoria' },
 	letter,
@@ -207,8 +214,23 @@ export const placeholderContent: LoveshipContent = {
 		signature: 'Arman',
 	},
 	bouquet: {
-		lily: { assetId: 'fleur-lys', alt: 'Illustration provisoire : un lys blanc.' },
-		gerbera: { assetId: 'fleur-gerbera', alt: 'Illustration provisoire : un gerbera rose poudré.' },
+		lily: { assetId: 'fleur-lys', alt: 'Un lys blanc.', ...FLOWER },
+		gerbera: { assetId: 'fleur-gerbera', alt: 'Un gerbera rose poudré.', ...FLOWER },
+		final: {
+			assetId: 'fleur-bouquet',
+			alt: 'Un lys blanc et un gerbera rose poudré, liés par un fil doré.',
+			...FLOWER,
+		},
 	},
-	audio: { layers: [] },
+	// Pistes servies depuis le Blob privé `assets/<id>` ; sans fichier, le client reste silencieux (404).
+	audio: {
+		layers: [
+			{ id: 'piano', assetId: 'audio-piano' },
+			{ id: 'guitar', assetId: 'audio-guitar' },
+			{ id: 'drums', assetId: 'audio-drums' },
+			{ id: 'bass', assetId: 'audio-bass' },
+			{ id: 'other', assetId: 'audio-other' },
+		],
+		fallback: { assetId: 'audio-mix' },
+	},
 }

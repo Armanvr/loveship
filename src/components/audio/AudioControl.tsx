@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { DEFAULT_VOLUME, VOLUME_PANEL_MS } from '../../config/audio'
 import { useContent } from '../../contexts/content'
 import { useExperience } from '../../features/experience/context'
-import { createAudioEngine } from '../../lib/audio/engine'
-import { hasMusic, type LayerSource, resolveVolume } from '../../lib/audio/mix'
+import { createAudioEngine, releaseAudio } from '../../lib/audio/engine'
+import {
+	hasMusic,
+	isMemoryConstrained,
+	type LayerSource,
+	pickLayers,
+	profileFor,
+	resolveVolume,
+} from '../../lib/audio/mix'
 import { storage } from '../../lib/storage'
 
 // Gestes volontaires qui débloquent l'audio (iOS ne compte ni pointerdown ni un glissement de défilement).
@@ -11,11 +18,27 @@ const GESTURES = ['pointerup', 'touchend', 'keydown'] as const
 
 /** Contrôle flottant de la musique. Sans couche audio dans le contenu : rien n'est rendu, rien n'est créé. */
 export function AudioControl() {
-	const { layers } = useContent().audio
-	return hasMusic(layers) ? <MusicControl layers={layers} /> : null
+	const { audio } = useContent()
+	const music = hasMusic(audio)
+	// Le formulaire de mot de passe a débloqué un contexte : le libérer s'il n'y a rien à jouer.
+	useEffect(() => {
+		if (!music) releaseAudio()
+	}, [music])
+	if (!music) return null
+	const constrained = isMemoryConstrained({
+		deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+		userAgent: navigator.userAgent,
+		maxTouchPoints: navigator.maxTouchPoints,
+	})
+	return (
+		<MusicControl
+			layers={pickLayers(audio, constrained)}
+			fallback={audio.fallback && { id: 'mix', assetId: audio.fallback.assetId }}
+		/>
+	)
 }
 
-function MusicControl({ layers }: { layers: LayerSource[] }) {
+function MusicControl({ layers, fallback }: { layers: LayerSource[]; fallback?: LayerSource }) {
 	const { state } = useExperience()
 	const [enabled, setEnabled] = useState(storage.getAudioEnabled)
 	const [volume, setVolume] = useState(() => resolveVolume(storage.getAudioVolume(), DEFAULT_VOLUME))
@@ -23,12 +46,25 @@ function MusicControl({ layers }: { layers: LayerSource[] }) {
 	const [touched, setTouched] = useState(0)
 	const root = useRef<HTMLDivElement>(null)
 	// Le moteur ne crée aucun AudioContext avant play() : le construire ici est sans effet audible ni réseau.
-	const [engine] = useState(() => createAudioEngine({ layers, mood: state.mood, volume }))
+	const [engine] = useState(() =>
+		createAudioEngine({ layers, profile: profileFor(state.step, state.mood), volume, fallback }),
+	)
 
 	useEffect(() => () => engine.dispose(), [engine])
-	useEffect(() => engine.setMood(state.mood), [engine, state.mood])
+	useEffect(() => engine.setProfile(profileFor(state.step, state.mood)), [engine, state.step, state.mood])
 
-	// Préférence « activée » mémorisée : la lecture ne démarre qu'au premier geste sur la page, jamais seule.
+	// Aucune piste chargée : bouton coupé, sans écrire le storage (ce n'est pas un choix de l'utilisatrice).
+	const playOrDisable = () =>
+		engine.play().then((ok) => {
+			if (!ok) setEnabled(false)
+			return ok
+		})
+	// Le contexte a été débloqué par le formulaire de mot de passe : le chargement et la lecture partent à l'affichage.
+	useEffect(() => {
+		if (enabled) playOrDisable()
+	}, [engine])
+
+	// Visite de retour (session déjà ouverte, aucun geste) : la lecture part au premier geste sur la page.
 	useEffect(() => {
 		if (!enabled) return
 		const stop = () => {
@@ -36,7 +72,7 @@ function MusicControl({ layers }: { layers: LayerSource[] }) {
 		}
 		const onGesture = (event: Event) => {
 			if (root.current?.contains(event.target as Node)) return // le bouton gère son propre geste
-			engine.play().then((ok) => ok && engine.running && stop())
+			playOrDisable().then((ok) => ok && engine.running && stop())
 		}
 		for (const type of GESTURES) window.addEventListener(type, onGesture, true)
 		return stop
@@ -53,7 +89,7 @@ function MusicControl({ layers }: { layers: LayerSource[] }) {
 		setEnabled(next)
 		storage.setAudioEnabled(next)
 		setTouched(Date.now())
-		if (next) engine.play().then((ok) => ok || setEnabled(false))
+		if (next) playOrDisable()
 		else engine.pause()
 	}
 

@@ -1,61 +1,101 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
-import { bouquetTimeline, morphToCard } from '../../animations/finale'
-import { gsap, prefersReducedMotion } from '../../animations/motion'
+import { bouquetFade, bouquetTimeline, morphToCard } from '../../animations/finale'
+import { gsap, prefersReducedMotion, ScrollTrigger } from '../../animations/motion'
+import { bouquetCopy } from '../../config'
+import { COMP, MOBILE_QUERY, THREAD } from '../../config/finale'
 import { useContent } from '../../contexts/content'
 import { useExperience } from '../../features/experience/context'
 import { isAtLeast } from '../../features/experience/reducer'
-import { useOnReach } from '../../hooks/useOnReach'
-import { assetUrl } from '../../lib/api'
 import { keepsakeLayout, stageVars } from '../../lib/keepsake-layout'
 import '../../styles/finale.css'
-import { bouquetCopy } from '../../config'
-import { FLOWERS, LILY_HALO, STEMS, THREAD, VIEW } from './geometry'
 
-const HALO_ID = 'bouquet-halo'
 const vars = stageVars()
 const { bouquet: place } = keepsakeLayout(100, { recipient: '', sender: '', dateLabel: '' })
 
-/** Conclusion florale : une seule timeline, jouée une fois quand la scène entre dans la vue, puis plus aucun mouvement. */
-export function Bouquet() {
+/** URL des trois aquarelles : les deux fleurs isolées et le bouquet lié (même cadre 1024 x 1536). */
+export interface BouquetImages {
+	lily: string
+	gerbera: string
+	bouquet: string
+}
+
+/**
+ * Conclusion florale : une seule timeline, jouée une fois quand la scène est atteinte ET que les trois images sont
+ * décodées, puis plus aucun mouvement. Le défilement n'est jamais bloqué ni piloté.
+ */
+export function Bouquet({ images }: { images: BouquetImages }) {
 	const { bouquet } = useContent()
 	const { state, send } = useExperience()
-	const stage = useRef<HTMLDivElement>(null)
-	const art = useRef<SVGSVGElement>(null)
-	const timeline = useRef<gsap.core.Timeline | null>(null)
+	const art = useRef<HTMLDivElement>(null)
 	const toCard = isAtLeast(state, 'KEEPSAKE')
 
 	useLayoutEffect(() => {
-		if (prefersReducedMotion() || !art.current) return // état final affiché directement
+		const root = art.current
+		if (!root) return
+		let alive = true
 		const context = gsap.context(() => {
-			timeline.current = bouquetTimeline(art.current as SVGSVGElement, () => send({ type: 'BOUQUET_COMPLETED' }))
-		}, art.current)
+			const done = () => send({ type: 'BOUQUET_COMPLETED' })
+			const timeline = prefersReducedMotion()
+				? bouquetFade(root, done)
+				: bouquetTimeline(root, window.matchMedia(MOBILE_QUERY).matches, done)
+
+			let reached = false
+			let decoded: boolean[] | null = null // une entrée par image : true si chargée et décodée
+			let started = false
+			const start = () => {
+				if (started || !reached || !decoded) return
+				started = true
+				if (decoded.every(Boolean)) return void timeline.play()
+				// Une image manque : on montre le meilleur état final possible (le bouquet, sinon les fleurs jointes) sans bloquer le parcours.
+				timeline.seek(decoded[0] ? timeline.duration() : (timeline.labels.joined ?? timeline.duration()), true)
+				done()
+			}
+
+			// Pas de pin, pas de scrub, pas de délai : le déclencheur ne fait que lancer la lecture.
+			ScrollTrigger.create({
+				trigger: root,
+				start: 'top 60%',
+				once: true,
+				onEnter: () => {
+					reached = true
+					start()
+				},
+			})
+			const sources = [...root.querySelectorAll('img')] // bouquet d'abord : voir `decoded[0]`
+			Promise.all(
+				sources.map((image) =>
+					image.decode().then(
+						() => true,
+						() => false,
+					),
+				),
+			).then((results) => {
+				if (!alive) return
+				decoded = results
+				start()
+			})
+		}, root)
 		return () => {
+			alive = false
 			context.revert()
-			timeline.current = null
 		}
 	}, [send])
-
-	useOnReach(
-		stage,
-		() => (timeline.current ? timeline.current.play() : send({ type: 'BOUQUET_COMPLETED' })),
-		'0px 0px -25% 0px',
-	)
 
 	// La carte se monte : le bouquet glisse de sa pose de scène vers sa place à gauche de la carte.
 	useEffect(() => {
 		if (!toCard || prefersReducedMotion() || !art.current) return
-		const context = gsap.context(() => void morphToCard(art.current as SVGSVGElement), art.current)
+		const root = art.current
+		const context = gsap.context(() => void morphToCard(root), root)
 		return () => context.revert()
 	}, [toCard])
 
 	const label = `${bouquet.lily.alt} ${bouquet.gerbera.alt} ${bouquetCopy.scene}`
 	return (
 		<section id='bouquet' class='finale-frame bouquet' style={vars}>
-			<div ref={stage} class='finale-stage'>
-				<svg
+			<div class='finale-stage'>
+				<div
 					ref={art}
 					class='bouquet-art'
-					viewBox={`0 0 ${VIEW.w} ${VIEW.h}`}
 					role='img'
 					aria-label={label}
 					style={{
@@ -65,56 +105,40 @@ export function Bouquet() {
 						height: `${place.h}cqw`,
 					}}
 				>
-					<defs>
-						<filter id={HALO_ID} x='-20%' y='-20%' width='140%' height='140%'>
-							<feDropShadow
-								dx='0'
-								dy={LILY_HALO.dy}
-								stdDeviation={LILY_HALO.sigma}
-								flood-color={LILY_HALO.color}
-							/>
-						</filter>
-					</defs>
-					{Object.entries(STEMS).map(([name, stem]) => (
-						<path
-							key={name}
-							data-part={`stem-${name}`}
-							d={stem.d}
-							fill='none'
-							stroke={stem.color}
-							stroke-width={stem.width}
-							stroke-linecap='round'
-							pathLength='1'
-							stroke-dasharray='1'
-						/>
-					))}
-					<path
+					{/* Du fond vers le dessus : bouquet lié, fleurs isolées (le lys devant le gerbera, comme dans le bouquet), fil. */}
+					<div data-part='whole' class='bouquet-layer'>
+						<img src={images.bouquet} alt='' draggable={false} />
+					</div>
+					<div data-part='isolated' class='bouquet-layer'>
+						<div data-part='gerbera' class='bouquet-layer'>
+							<img src={images.gerbera} alt='' draggable={false} />
+						</div>
+						<div data-part='lily' class='bouquet-layer'>
+							<img src={images.lily} alt='' draggable={false} />
+						</div>
+					</div>
+					<svg
 						data-part='thread'
-						d={THREAD.d}
-						fill='none'
-						stroke={THREAD.color}
-						stroke-width={THREAD.width}
-						stroke-linecap='round'
-						pathLength='1'
-						stroke-dasharray='1'
-					/>
-					{(['lily', 'gerbera'] as const).map((name) => {
-						const flower = FLOWERS[name]
-						return (
-							<g key={name} data-part={name}>
-								<image
-									href={assetUrl(bouquet[name].assetId)}
-									x={flower.cx - flower.size / 2}
-									y={flower.cy - flower.size / 2}
-									width={flower.size}
-									height={flower.size}
-									transform={`rotate(${flower.tilt} ${flower.cx} ${flower.cy})`}
-									filter={name === 'lily' ? `url(#${HALO_ID})` : undefined}
-								/>
-							</g>
-						)
-					})}
-				</svg>
+						class='bouquet-layer'
+						viewBox={`0 0 ${COMP.w} ${COMP.h}`}
+						aria-hidden='true'
+					>
+						{THREAD.segments.map((segment) => (
+							<path
+								key={segment.d}
+								d={segment.d}
+								fill='none'
+								stroke={THREAD.color}
+								stroke-width={THREAD.width}
+								stroke-linecap='round'
+								stroke-linejoin='round'
+								pathLength='1'
+								stroke-dasharray='1'
+								stroke-dashoffset='1'
+							/>
+						))}
+					</svg>
+				</div>
 			</div>
 		</section>
 	)
